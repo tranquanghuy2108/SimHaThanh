@@ -118,7 +118,9 @@
         var agent = $('#agentIds').val();
         var staff = $('#staffIds').val();
         var status = $('#status').val();
-        var data = { "debtPrefix": "PXSCN", "apprStatus": parseInt(status), "staffIds": staff, "SupplierIds": agent, "pageIndex": page, "pageSize": 50 };
+        var fromDate = $('#fromDate').val() || null;
+        var toDate = $('#toDate').val() || null;
+        var data = { "debtPrefix": "PXSCN", "apprStatus": parseInt(status), "staffIds": staff, "SupplierIds": agent, "pageIndex": page, "pageSize": 50, "fromDate" :fromDate, "toDate" : toDate  };
         $.ajax({
             url: '@Url.Action("SearchGoodsDeliveryNote","Warehouse")',
             type: "POST",

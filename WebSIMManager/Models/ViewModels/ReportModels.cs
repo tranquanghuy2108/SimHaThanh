@@ -417,6 +417,7 @@ namespace Models.ViewModels
         public double? IncreaseIncidents { get; set; }
         public double? DecreaseIncidents { get; set; }
         public double? IncidentalDebt { get; set; }
+        public double? TotalIncidentalDebt { get; set; }
         public string? Note { get; set; }
         public string? TransactionMethod { get; set; }
         public double? COD { get; set; }

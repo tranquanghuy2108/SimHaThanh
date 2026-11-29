@@ -1,23 +1,47 @@
-﻿using Commons.Helper;
-using Newtonsoft.Json;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Commons.Helper;
 using Commons.Models;
+using Newtonsoft.Json;
 
 namespace Commons.CallAPIs
 {
     public static class VNPTCallAPI
     {
-        private static readonly string _URL = "https://sandboxpay.vnptmedia.vn/rest/collection/v2.0.0/inquire_commom";
-        private static readonly string _URL_BILL = "https://sandboxpay.vnptmedia.vn/rest/collection/v2.0.0/inquire_commom";
-        private static readonly string _PARTNER_ID = "262897";
-        private static readonly string _PRIVATE_KEY = "ed96fee1afdcde6639923d1f07578f8e";
-        private static readonly string _BEAR_TOKEN = "2d2b21aa6572d237236e8ca92434224c";
+        //private static readonly string _URL = "https://sandboxpay.vnptmedia.vn/rest/collection/v2.0.0/inquire_commom";
+        //private static readonly string _URL_BILL = "https://sandboxpay.vnptmedia.vn/rest/collection/v2.0.0/inquire_commom";
+        private static string _URL =
+            "https://apigw-stag.vnpt-tsc.vn/apigw/collection-api/rest/collection/v2.0.0";
+        private static string _URL_BILL =
+            "https://apigw-stag.vnpt-tsc.vn/apigw/collection-api/rest/collection/v2.0.0";
+        private static string _PARTNER_ID = "262897";
+        private static string _PRIVATE_KEY = "ed96fee1afdcde6639923d1f07578f8e";
+        private static string _BEAR_TOKEN = "2d2b21aa6572d237236e8ca92434224c";
         private static HttpClient client = new HttpClient();
-        public static async Task<List<SearchSim_DATA_ITEM>> GetSimAsync(string searchKey = "", string prefix = "", int simType = 21)
+
+        public static async Task SetKeyVNPTAPI(
+            string url,
+            string urlBill,
+            string partnerId,
+            string privateKey,
+            string bearToken
+        )
+        {
+            _URL = url;
+            _URL_BILL = urlBill;
+            _PARTNER_ID = partnerId;
+            _PRIVATE_KEY = privateKey;
+            _BEAR_TOKEN = bearToken;
+        }
+
+        public static async Task<List<SearchSim_DATA_ITEM>> GetSimAsync(
+            string searchKey = "",
+            string prefix = "",
+            int simType = 21
+        )
         {
             try
             {
@@ -41,14 +65,41 @@ namespace Commons.CallAPIs
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
                 requestAPI.TRANS_DATE_TIME = "20210915154100";
-                requestAPI.SECURE_CODE = Endcode.getHashSha256(requestAPI.ACTION + "|" + requestAPI.VERSION + "|" + requestAPI.PARTNER_ID + "|" + requestAPI.SERVICE_ID + "|" + requestAPI.SERVICE_PROVIDER_ID
-                    + "|" + requestAPI.TRANS_REQUEST_ID + "|" + requestAPI.CHANNEL_ID + "|" + requestAPI.DATA_INPUT + "|" + requestAPI.TRANS_DATE_TIME + "|" + _PRIVATE_KEY);
+                requestAPI.SECURE_CODE = Endcode.getHashSha256(
+                    requestAPI.ACTION
+                        + "|"
+                        + requestAPI.VERSION
+                        + "|"
+                        + requestAPI.PARTNER_ID
+                        + "|"
+                        + requestAPI.SERVICE_ID
+                        + "|"
+                        + requestAPI.SERVICE_PROVIDER_ID
+                        + "|"
+                        + requestAPI.TRANS_REQUEST_ID
+                        + "|"
+                        + requestAPI.CHANNEL_ID
+                        + "|"
+                        + requestAPI.DATA_INPUT
+                        + "|"
+                        + requestAPI.TRANS_DATE_TIME
+                        + "|"
+                        + _PRIVATE_KEY
+                );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(_URL, _BEAR_TOKEN, requestAPI);
-                var dataOutput = JsonConvert.DeserializeObject<VNPTAPIResponse>(response).DATA_OUTPUT;
+                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
+                    _URL,
+                    _BEAR_TOKEN,
+                    requestAPI
+                );
+                var dataOutput = JsonConvert
+                    .DeserializeObject<VNPTAPIResponse>(response)
+                    .DATA_OUTPUT;
                 if (dataOutput != null)
                 {
-                    simLst = JsonConvert.DeserializeObject<SearchSim_DATA_OUTPUT<SearchSim_DATA_ITEM>>(dataOutput).items;
+                    simLst = JsonConvert
+                        .DeserializeObject<SearchSim_DATA_OUTPUT<SearchSim_DATA_ITEM>>(dataOutput)
+                        .items;
                 }
                 return simLst;
             }
@@ -57,8 +108,8 @@ namespace Commons.CallAPIs
                 Console.WriteLine("Error: " + ex);
                 return new List<SearchSim_DATA_ITEM>();
             }
-
         }
+
         public static async Task<List<GetListInProduct_DATA_ITEM>> GetListInProductAsync()
         {
             try
@@ -78,14 +129,43 @@ namespace Commons.CallAPIs
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
                 requestAPI.TRANS_DATE_TIME = "20210915154100";
-                requestAPI.SECURE_CODE = Endcode.getHashSha256(requestAPI.ACTION + "|" + requestAPI.VERSION + "|" + requestAPI.PARTNER_ID + "|" + requestAPI.SERVICE_ID + "|" + requestAPI.SERVICE_PROVIDER_ID
-                    + "|" + requestAPI.TRANS_REQUEST_ID + "|" + requestAPI.CHANNEL_ID + "|" + requestAPI.DATA_INPUT + "|" + requestAPI.TRANS_DATE_TIME + "|" + _PRIVATE_KEY);
+                requestAPI.SECURE_CODE = Endcode.getHashSha256(
+                    requestAPI.ACTION
+                        + "|"
+                        + requestAPI.VERSION
+                        + "|"
+                        + requestAPI.PARTNER_ID
+                        + "|"
+                        + requestAPI.SERVICE_ID
+                        + "|"
+                        + requestAPI.SERVICE_PROVIDER_ID
+                        + "|"
+                        + requestAPI.TRANS_REQUEST_ID
+                        + "|"
+                        + requestAPI.CHANNEL_ID
+                        + "|"
+                        + requestAPI.DATA_INPUT
+                        + "|"
+                        + requestAPI.TRANS_DATE_TIME
+                        + "|"
+                        + _PRIVATE_KEY
+                );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(_URL, _BEAR_TOKEN, requestAPI);
-                var dataOutput = JsonConvert.DeserializeObject<VNPTAPIResponse>(response).DATA_OUTPUT;
+                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
+                    _URL,
+                    _BEAR_TOKEN,
+                    requestAPI
+                );
+                var dataOutput = JsonConvert
+                    .DeserializeObject<VNPTAPIResponse>(response)
+                    .DATA_OUTPUT;
                 if (dataOutput != null)
                 {
-                    result = JsonConvert.DeserializeObject<SearchSim_DATA_OUTPUT<GetListInProduct_DATA_ITEM>>(dataOutput).items;
+                    result = JsonConvert
+                        .DeserializeObject<SearchSim_DATA_OUTPUT<GetListInProduct_DATA_ITEM>>(
+                            dataOutput
+                        )
+                        .items;
                 }
                 return result;
             }
@@ -95,7 +175,10 @@ namespace Commons.CallAPIs
                 return new List<GetListInProduct_DATA_ITEM>();
             }
         }
-        public static async Task<List<GetListInProduct_DATA_ITEM>> GetListByCategoryAsync(int parentId)
+
+        public static async Task<List<GetListInProduct_DATA_ITEM>> GetListByCategoryAsync(
+            int parentId
+        )
         {
             try
             {
@@ -115,14 +198,43 @@ namespace Commons.CallAPIs
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
                 requestAPI.TRANS_DATE_TIME = "20210915154100";
-                requestAPI.SECURE_CODE = Endcode.getHashSha256(requestAPI.ACTION + "|" + requestAPI.VERSION + "|" + requestAPI.PARTNER_ID + "|" + requestAPI.SERVICE_ID + "|" + requestAPI.SERVICE_PROVIDER_ID
-                    + "|" + requestAPI.TRANS_REQUEST_ID + "|" + requestAPI.CHANNEL_ID + "|" + requestAPI.DATA_INPUT + "|" + requestAPI.TRANS_DATE_TIME + "|" + _PRIVATE_KEY);
+                requestAPI.SECURE_CODE = Endcode.getHashSha256(
+                    requestAPI.ACTION
+                        + "|"
+                        + requestAPI.VERSION
+                        + "|"
+                        + requestAPI.PARTNER_ID
+                        + "|"
+                        + requestAPI.SERVICE_ID
+                        + "|"
+                        + requestAPI.SERVICE_PROVIDER_ID
+                        + "|"
+                        + requestAPI.TRANS_REQUEST_ID
+                        + "|"
+                        + requestAPI.CHANNEL_ID
+                        + "|"
+                        + requestAPI.DATA_INPUT
+                        + "|"
+                        + requestAPI.TRANS_DATE_TIME
+                        + "|"
+                        + _PRIVATE_KEY
+                );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(_URL, _BEAR_TOKEN, requestAPI);
-                var dataOutput = JsonConvert.DeserializeObject<VNPTAPIResponse>(response).DATA_OUTPUT;
+                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
+                    _URL,
+                    _BEAR_TOKEN,
+                    requestAPI
+                );
+                var dataOutput = JsonConvert
+                    .DeserializeObject<VNPTAPIResponse>(response)
+                    .DATA_OUTPUT;
                 if (dataOutput != null)
                 {
-                    result = JsonConvert.DeserializeObject<SearchSim_DATA_OUTPUT<GetListInProduct_DATA_ITEM>>(dataOutput).items;
+                    result = JsonConvert
+                        .DeserializeObject<SearchSim_DATA_OUTPUT<GetListInProduct_DATA_ITEM>>(
+                            dataOutput
+                        )
+                        .items;
                 }
                 return result;
             }
@@ -132,7 +244,10 @@ namespace Commons.CallAPIs
                 return new List<GetListInProduct_DATA_ITEM>();
             }
         }
-        public static async Task<List<GetAvailablePersonalizedPackages_DATA_ITEM>> GetAvailablePersonalizedPackages(string msisdn)
+
+        public static async Task<
+            List<GetAvailablePersonalizedPackages_DATA_ITEM>
+        > GetAvailablePersonalizedPackages(string msisdn)
         {
             try
             {
@@ -152,14 +267,43 @@ namespace Commons.CallAPIs
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
                 requestAPI.TRANS_DATE_TIME = "20210915154100";
-                requestAPI.SECURE_CODE = Endcode.getHashSha256(requestAPI.ACTION + "|" + requestAPI.VERSION + "|" + requestAPI.PARTNER_ID + "|" + requestAPI.SERVICE_ID + "|" + requestAPI.SERVICE_PROVIDER_ID
-                    + "|" + requestAPI.TRANS_REQUEST_ID + "|" + requestAPI.CHANNEL_ID + "|" + requestAPI.DATA_INPUT + "|" + requestAPI.TRANS_DATE_TIME + "|" + _PRIVATE_KEY);
+                requestAPI.SECURE_CODE = Endcode.getHashSha256(
+                    requestAPI.ACTION
+                        + "|"
+                        + requestAPI.VERSION
+                        + "|"
+                        + requestAPI.PARTNER_ID
+                        + "|"
+                        + requestAPI.SERVICE_ID
+                        + "|"
+                        + requestAPI.SERVICE_PROVIDER_ID
+                        + "|"
+                        + requestAPI.TRANS_REQUEST_ID
+                        + "|"
+                        + requestAPI.CHANNEL_ID
+                        + "|"
+                        + requestAPI.DATA_INPUT
+                        + "|"
+                        + requestAPI.TRANS_DATE_TIME
+                        + "|"
+                        + _PRIVATE_KEY
+                );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(_URL, _BEAR_TOKEN, requestAPI);
-                var dataOutput = JsonConvert.DeserializeObject<VNPTAPIResponse>(response).DATA_OUTPUT;
+                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
+                    _URL,
+                    _BEAR_TOKEN,
+                    requestAPI
+                );
+                var dataOutput = JsonConvert
+                    .DeserializeObject<VNPTAPIResponse>(response)
+                    .DATA_OUTPUT;
                 if (dataOutput != null)
                 {
-                    result = JsonConvert.DeserializeObject<SearchSim_DATA_OUTPUT<GetAvailablePersonalizedPackages_DATA_ITEM>>(dataOutput).items;
+                    result = JsonConvert
+                        .DeserializeObject<
+                            SearchSim_DATA_OUTPUT<GetAvailablePersonalizedPackages_DATA_ITEM>
+                        >(dataOutput)
+                        .items;
                 }
                 return result;
             }
@@ -168,8 +312,12 @@ namespace Commons.CallAPIs
                 Console.WriteLine("Error: " + ex);
                 return new List<GetAvailablePersonalizedPackages_DATA_ITEM>();
             }
-        }       
-        public static async Task<BuyPackage_DATA_OUTPUT> RegisterPackages(string phoneNumber, string productId)
+        }
+
+        public static async Task<BuyPackage_DATA_OUTPUT> RegisterPackages(
+            string phoneNumber,
+            string productId
+        )
         {
             try
             {
@@ -191,11 +339,36 @@ namespace Commons.CallAPIs
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
                 requestAPI.TRANS_DATE_TIME = "20210915154100";
-                requestAPI.SECURE_CODE = Endcode.getHashSha256(requestAPI.ACTION + "|" + requestAPI.VERSION + "|" + requestAPI.PARTNER_ID + "|" + requestAPI.SERVICE_ID + "|" + requestAPI.SERVICE_PROVIDER_ID
-                    + "|" + requestAPI.TRANS_REQUEST_ID + "|" + requestAPI.CHANNEL_ID + "|" + requestAPI.DATA_INPUT + "|" + requestAPI.TRANS_DATE_TIME + "|" + _PRIVATE_KEY);
+                requestAPI.SECURE_CODE = Endcode.getHashSha256(
+                    requestAPI.ACTION
+                        + "|"
+                        + requestAPI.VERSION
+                        + "|"
+                        + requestAPI.PARTNER_ID
+                        + "|"
+                        + requestAPI.SERVICE_ID
+                        + "|"
+                        + requestAPI.SERVICE_PROVIDER_ID
+                        + "|"
+                        + requestAPI.TRANS_REQUEST_ID
+                        + "|"
+                        + requestAPI.CHANNEL_ID
+                        + "|"
+                        + requestAPI.DATA_INPUT
+                        + "|"
+                        + requestAPI.TRANS_DATE_TIME
+                        + "|"
+                        + _PRIVATE_KEY
+                );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(_URL, _BEAR_TOKEN, requestAPI);
-                var dataOutput = JsonConvert.DeserializeObject<VNPTAPIResponse>(response).DATA_OUTPUT;
+                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
+                    _URL,
+                    _BEAR_TOKEN,
+                    requestAPI
+                );
+                var dataOutput = JsonConvert
+                    .DeserializeObject<VNPTAPIResponse>(response)
+                    .DATA_OUTPUT;
                 if (dataOutput != null)
                 {
                     result = JsonConvert.DeserializeObject<BuyPackage_DATA_OUTPUT>(dataOutput);
@@ -207,12 +380,16 @@ namespace Commons.CallAPIs
                 Console.WriteLine("Error: " + ex);
                 return new BuyPackage_DATA_OUTPUT();
             }
-        }      
-        public static async Task<BuyPackage_DATA_OUTPUT> PayBill(string phoneNumber, int productId, string otp)
+        }
+
+        public static async Task<BuyPackage_DATA_OUTPUT> PayBill(
+            string phoneNumber,
+            int productId,
+            string otp
+        )
         {
             try
             {
-
                 BuyPackage_DATA_OUTPUT result = new();
                 var requestAPI = new VNPTAPIPAYMENTRequest();
                 requestAPI.ACTION = "RELIEF_BANGOI";
@@ -239,16 +416,50 @@ namespace Commons.CallAPIs
                 billDetail.MONTH = "";
                 billDetail.AMOUNT = "0";
                 billDetail.INFO = "201";
-                requestAPI.BILL_DETAIL = "["+JsonConvert.SerializeObject(billDetail)+"]";
+                requestAPI.BILL_DETAIL = "[" + JsonConvert.SerializeObject(billDetail) + "]";
                 //
                 requestAPI.TRANS_DATE_TIME = "20190620101832";
 
-                requestAPI.SECURE_CODE = Endcode.getHashSha256(requestAPI.ACTION + "|" + requestAPI.VERSION + "|" + requestAPI.PARTNER_ID + "|" + requestAPI.SERVICE_ID + "|" + requestAPI.SERVICE_PROVIDER_ID
-                    + "|" + requestAPI.PAYMENT_CODE  + "|" + requestAPI.CHANNEL_ID + "|" + requestAPI.TRANS_REQUEST_ID + "|"+ requestAPI.ADDITIONAL_INFO + "|" + requestAPI.OPTIONS
-                    + "|" + requestAPI.BILL_AMOUNT + "|" + requestAPI.BILL_FEE + "|" + requestAPI.BILL_DETAIL + "|" + requestAPI.TRANS_DATE_TIME + "|" + _PRIVATE_KEY);
+                requestAPI.SECURE_CODE = Endcode.getHashSha256(
+                    requestAPI.ACTION
+                        + "|"
+                        + requestAPI.VERSION
+                        + "|"
+                        + requestAPI.PARTNER_ID
+                        + "|"
+                        + requestAPI.SERVICE_ID
+                        + "|"
+                        + requestAPI.SERVICE_PROVIDER_ID
+                        + "|"
+                        + requestAPI.PAYMENT_CODE
+                        + "|"
+                        + requestAPI.CHANNEL_ID
+                        + "|"
+                        + requestAPI.TRANS_REQUEST_ID
+                        + "|"
+                        + requestAPI.ADDITIONAL_INFO
+                        + "|"
+                        + requestAPI.OPTIONS
+                        + "|"
+                        + requestAPI.BILL_AMOUNT
+                        + "|"
+                        + requestAPI.BILL_FEE
+                        + "|"
+                        + requestAPI.BILL_DETAIL
+                        + "|"
+                        + requestAPI.TRANS_DATE_TIME
+                        + "|"
+                        + _PRIVATE_KEY
+                );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIPAYMENTRequest>(_URL_BILL, _BEAR_TOKEN, requestAPI);
-                var dataOutput = JsonConvert.DeserializeObject<VNPTAPIPAYMENTResponse>(response).OPTIONS;
+                string response = await HttpClientHelper.HttpPost<VNPTAPIPAYMENTRequest>(
+                    _URL_BILL,
+                    _BEAR_TOKEN,
+                    requestAPI
+                );
+                var dataOutput = JsonConvert
+                    .DeserializeObject<VNPTAPIPAYMENTResponse>(response)
+                    .OPTIONS;
                 if (dataOutput != null)
                 {
                     result = JsonConvert.DeserializeObject<BuyPackage_DATA_OUTPUT>(dataOutput);
@@ -261,7 +472,7 @@ namespace Commons.CallAPIs
                 return new BuyPackage_DATA_OUTPUT();
             }
         }
-        
+
         public static async Task<Filter_DATA_ITEM> GetFilter()
         {
             try
@@ -281,14 +492,41 @@ namespace Commons.CallAPIs
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
                 requestAPI.TRANS_DATE_TIME = "20210915154100";
-                requestAPI.SECURE_CODE = Endcode.getHashSha256(requestAPI.ACTION + "|" + requestAPI.VERSION + "|" + requestAPI.PARTNER_ID + "|" + requestAPI.SERVICE_ID + "|" + requestAPI.SERVICE_PROVIDER_ID
-                    + "|" + requestAPI.TRANS_REQUEST_ID + "|" + requestAPI.CHANNEL_ID + "|" + requestAPI.DATA_INPUT + "|" + requestAPI.TRANS_DATE_TIME + "|" + _PRIVATE_KEY);
+                requestAPI.SECURE_CODE = Endcode.getHashSha256(
+                    requestAPI.ACTION
+                        + "|"
+                        + requestAPI.VERSION
+                        + "|"
+                        + requestAPI.PARTNER_ID
+                        + "|"
+                        + requestAPI.SERVICE_ID
+                        + "|"
+                        + requestAPI.SERVICE_PROVIDER_ID
+                        + "|"
+                        + requestAPI.TRANS_REQUEST_ID
+                        + "|"
+                        + requestAPI.CHANNEL_ID
+                        + "|"
+                        + requestAPI.DATA_INPUT
+                        + "|"
+                        + requestAPI.TRANS_DATE_TIME
+                        + "|"
+                        + _PRIVATE_KEY
+                );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(_URL, _BEAR_TOKEN, requestAPI);
-                var dataOutput = JsonConvert.DeserializeObject<VNPTAPIResponse>(response).DATA_OUTPUT;
+                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
+                    _URL,
+                    _BEAR_TOKEN,
+                    requestAPI
+                );
+                var dataOutput = JsonConvert
+                    .DeserializeObject<VNPTAPIResponse>(response)
+                    .DATA_OUTPUT;
                 if (dataOutput != null)
                 {
-                    result = JsonConvert.DeserializeObject<Filter_DATA_OUTPUT<Filter_DATA_ITEM>>(dataOutput).item;
+                    result = JsonConvert
+                        .DeserializeObject<Filter_DATA_OUTPUT<Filter_DATA_ITEM>>(dataOutput)
+                        .item;
                 }
                 return result;
             }
@@ -298,6 +536,5 @@ namespace Commons.CallAPIs
                 return new Filter_DATA_ITEM();
             }
         }
-
     }
 }

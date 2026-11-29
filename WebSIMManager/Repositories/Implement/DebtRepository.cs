@@ -2016,6 +2016,7 @@ namespace Repositories.Implement
                 dataEntity = _context.Receipts.ToList();
 
             var pagingData = dataEntity
+                .OrderByDescending(x => x.CreateTime)
                 .Skip((request.pageIndex - 1) * request.pageSize)
                 .Take(request.pageSize)
                 .ToList();

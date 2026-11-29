@@ -6,6 +6,7 @@
     ViewData["Title"] = "Xem phiếu xuất sim";
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     var role = HttpContextAccessor.HttpContext?.User.FindAll(ClaimTypes.Role).Select(x => x.Value).ToArray();
+    var orderIds = Model.OrderIds;
 }
 
 <h1>Xem phiếu xuất sim</h1>
@@ -73,6 +74,9 @@
                                             <label class="form-label">Tổng tiền sim</label>
                                             <input type="text" class="form-control currency" data-type="currency" value="@ViewBag.OrderInfos.priceOfSim" disabled />
                                         </div>
+                                    </div>
+                                    <div class="row">
+                                        <a class="" asp-route-id="@orderIds" asp-action="Edit" asp-controller="SIMOrder" width="120px">Chi tiết Order</a>
                                     </div>
                                 </div>
                                 <div class="col-md-3">

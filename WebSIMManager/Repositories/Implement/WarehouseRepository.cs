@@ -1904,6 +1904,18 @@ namespace Repositories.Implement
                     .OrderByDescending(x => x.UpdateTime)
                     .ToList();
             }
+            if (request.fromDate != null)
+            {
+                dataEntity = dataEntity
+                    .Where(x => x.DeliveryDate?.Date >= request.fromDate?.Date)
+                    .ToList();
+            }
+            if (request.toDate != null)
+            {
+                dataEntity = dataEntity
+                    .Where(x => x.DeliveryDate?.Date <= request.toDate?.Date)
+                    .ToList();
+            }
 
             var dataPaging = dataEntity
                 .Skip((request.pageIndex - 1) * request.pageSize)

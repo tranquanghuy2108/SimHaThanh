@@ -1363,9 +1363,9 @@ namespace WebSIMManager.Controllers
             //row1.Merge();
 
             var beginningBalance = data?.Data?.FirstOrDefault()?.BeginningBalance ?? 0;
-            var incidentalDebt = data?.Data?.Sum(t => t.IncidentalDebt);
+            var totalIncidentalDebt = data?.Data?.FirstOrDefault()?.TotalIncidentalDebt ?? 0;
             worksheet.Cell(2, 1).Value =
-                $"Nợ đầu kỳ: {beginningBalance.ToString("N0")} đ. Phát sinh trong kỳ: {incidentalDebt?.ToString("N0")} đ. Công nợ cuối kỳ: {(beginningBalance + incidentalDebt)?.ToString("N0")} đ. (Lưu ý: Số âm là nợ đại lý)";
+                $"Nợ đầu kỳ: {beginningBalance.ToString("N0")} đ. Phát sinh trong kỳ: {totalIncidentalDebt.ToString("N0")} đ. Công nợ cuối kỳ: {(beginningBalance + totalIncidentalDebt).ToString("N0")} đ. (Lưu ý: Số âm là nợ đại lý)";
             var row2 = worksheet.Range($"A2:N2");
             row2.Merge();
 
@@ -1373,7 +1373,7 @@ namespace WebSIMManager.Controllers
             worksheet.Cell(3, 5).Value =
                 $"Thông tin phát sinh chi tiết ({data.Data.Count} Sim bán)";
             worksheet.Cell(3, 9).Value = "P/S trong kỳ";
-            worksheet.Cell(3, 11).Value = $"{incidentalDebt?.ToString("N0")}đ";
+            worksheet.Cell(3, 11).Value = $"{totalIncidentalDebt.ToString("N0")}đ";
             worksheet.Cell(3, 12).Value = "Thông tin khác";
 
             var title1 = worksheet.Range($"A3:D3");

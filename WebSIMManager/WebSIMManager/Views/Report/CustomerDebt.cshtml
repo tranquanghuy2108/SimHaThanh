@@ -174,10 +174,10 @@
                 });
                 tbody.append(newBody);
                 var beginningBalance = data.data[0].beginningBalance ?? 0;
-                var incidentalDebt = data.data.reduce((total, el) => total + el.incidentalDebt, 0)
+                var totalIncidentalDebt = data.data[0].totalIncidentalDebt ?? 0;
                 $("#beginningBalance").html("Nợ đầu kỳ: " + formatCurrency(beginningBalance) + " đ.");
-                $("#incidentalDebt").html("Phát sinh trong kỳ: " + formatCurrency(incidentalDebt) + " đ.");
-                $("#endingBalance").html("Công nợ cuối kỳ: " + formatCurrency(beginningBalance + incidentalDebt) + " đ. (Lưu ý: Số âm là nợ đại lý)");
+                $("#incidentalDebt").html("Phát sinh trong kỳ: " + formatCurrency(totalIncidentalDebt) + " đ.");
+                $("#endingBalance").html("Công nợ cuối kỳ: " + formatCurrency(beginningBalance + totalIncidentalDebt) + " đ. (Lưu ý: Số âm là nợ đại lý)");
 
                 console.log(data.pager);
                 var paging = $("#paging .pagination")
