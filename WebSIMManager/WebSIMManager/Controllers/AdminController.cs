@@ -2,15 +2,9 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.IdentityModel.Logging;
-using Microsoft.IdentityModel.Tokens;
 using Models.ViewModels;
-using Newtonsoft.Json;
 using Repositories.Interface;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using System.Net;
 using Commons.Sessions;
@@ -20,12 +14,10 @@ namespace WebSIMManager.Controllers
     public class AdminController : BaseController
     {
         private readonly IAccountRepository _accountRepository;
-        private readonly IConfiguration _configuration;
 
-        public AdminController(IAccountRepository accountRepository, IConfiguration configuration)
+        public AdminController(IAccountRepository accountRepository)
         {
             _accountRepository = accountRepository;
-            _configuration = configuration;
         }
 
         [Authorize]
@@ -43,8 +35,22 @@ namespace WebSIMManager.Controllers
         [Route("login")]
         public async Task<IActionResult> Login()
         {
+            if (User.Identity?.IsAuthenticated == true)
+                return User.FindFirstValue("CmsIsStaff") == "false"
+                    ? RedirectToAction("Index", "AppAgent")
+                    : RedirectToAction(nameof(Index));
+
             ViewBag.ShowCaptcha = 0;
+            if (CmsRefreshCookie.TryRead(Request, out var sessionId, out var refreshToken))
+                await _accountRepository.RevokeCmsSession(sessionId, refreshToken);
+            CmsRefreshCookie.Delete(HttpContext);
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            await HttpContext.SignOutAsync(Microsoft.AspNetCore.Identity.IdentityConstants.ApplicationScheme);
+            foreach (var cookie in HttpContext.Request.Cookies.Keys.Where(name =>
+                name.Contains("AspNetCore.Identity.Application") ||
+                name.Contains("AspNetCore.Cookies") ||
+                name == "AuthCookie" || name == ".AdventureWorks.Session"))
+                Response.Cookies.Delete(cookie);
             return View();
         }
         //
@@ -53,8 +59,6 @@ namespace WebSIMManager.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Login(LoginRequest loginData)
         {
-            var sessionID = HttpContext.Session.Id;
-            Response.Cookies.Append(".AdventureWorks.Session", sessionID);
             if (!ModelState.IsValid)
             {
                 return View(loginData);
@@ -88,32 +92,22 @@ namespace WebSIMManager.Controllers
             }
 
             _accountRepository.ResetCountIPLogin(HttpContext.Connection.RemoteIpAddress.ToString());
-            var userPrincial = this.ValidateToken(response.Data.Token);
+            if (CmsRefreshCookie.TryRead(Request, out var previousSessionId, out var previousToken))
+                await _accountRepository.RevokeCmsSession(previousSessionId, previousToken);
+            var cmsSession = await _accountRepository.CreateCmsSession(response.Data.Id);
+            var userPrincipal = CmsRefreshCookie.CreatePrincipal(response.Data.Id, response.Data.Username ?? "", cmsSession.SessionId, response.Data.IsStaff);
 
             var autheProperties = new AuthenticationProperties
             {
-                ExpiresUtc = DateTimeOffset.UtcNow.AddDays(1),
+                ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(15),
                 IsPersistent = true
             };
 
             await HttpContext.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,
-                userPrincial,
+                userPrincipal,
                 autheProperties);
-
-            HttpContext.Session.SetString(CommonConstants.PERSON_INFO_SESSION, JsonConvert.SerializeObject(response.Data));
-            string authId = GenerateAuthId();
-
-            // Store the value in both our Session and a Cookie.
-            HttpContext.Session.SetString("AuthId", authId);
-            CookieOptions options = new CookieOptions()
-            {
-                Path = "/",
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.Strict
-            };
-            Response.Cookies.Append("AuthCookie", authId, options);
+            CmsRefreshCookie.Write(HttpContext, cmsSession.SessionId, cmsSession.RefreshToken);
 
             if (response.Data.IsStaff) return RedirectToAction("Index", "Admin");
             else return RedirectToAction("Index", "AppAgent");
@@ -122,11 +116,17 @@ namespace WebSIMManager.Controllers
         [Route("logout")]
         public async Task<IActionResult> Logout()
         {
+            if (Guid.TryParse(User.FindFirstValue("CmsSessionId"), out var sessionId))
+                await _accountRepository.RevokeCmsSession(sessionId);
+            if (CmsRefreshCookie.TryRead(Request, out var refreshSessionId, out var refreshToken) && refreshSessionId != sessionId)
+                await _accountRepository.RevokeCmsSession(refreshSessionId, refreshToken);
+            CmsRefreshCookie.Delete(HttpContext);
             if (HttpContext.Request.Cookies.Count > 0)
             {
                 var siteCookies = HttpContext.Request.Cookies.Where(c => c.Key.Contains("AspNetCore.") ||
                         c.Key.Contains("Microsoft.Authentication") ||
-                        c.Key.Contains("AuthCookie"));
+                        c.Key.Contains("AuthCookie") ||
+                        c.Key.Contains(".AdventureWorks.Session"));
                 foreach (var cookie in siteCookies)
                 {
                     Response.Cookies.Delete(cookie.Key);
@@ -135,8 +135,9 @@ namespace WebSIMManager.Controllers
 
             SessionsData.IPAddress = "";
             await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            await HttpContext.SignOutAsync(Microsoft.AspNetCore.Identity.IdentityConstants.ApplicationScheme);
             HttpContext.Session.Clear();
-            return RedirectToAction("Login", "Account");
+            return RedirectToAction(nameof(Login));
         }        
         [Route("forbidden")]
         public IActionResult Forbidden()
@@ -144,32 +145,5 @@ namespace WebSIMManager.Controllers
             return View();
         }
 
-        private ClaimsPrincipal ValidateToken(string jwtToken)
-        {
-            IdentityModelEventSource.ShowPII = true;
-
-            SecurityToken validatedToken;
-            TokenValidationParameters validationParameters = new TokenValidationParameters();
-
-            validationParameters.ValidateLifetime = true;
-
-            validationParameters.ValidAudience = _configuration["Settings:Issuer"];
-            validationParameters.ValidIssuer = _configuration["Settings:Issuer"];
-            validationParameters.IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Settings:Key"]));
-
-            ClaimsPrincipal principal =
-                new JwtSecurityTokenHandler().ValidateToken(jwtToken, validationParameters, out validatedToken);
-
-            return principal;
-        }
-        private string GenerateAuthId()
-        {
-            using (RandomNumberGenerator rng = new RNGCryptoServiceProvider())
-            {
-                byte[] tokenData = new byte[32];
-                rng.GetBytes(tokenData);
-                return Convert.ToBase64String(tokenData);
-            }
-        }
     }
 }

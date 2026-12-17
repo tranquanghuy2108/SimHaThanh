@@ -8,10 +8,8 @@ const FengShuiContext = createContext();
 const FengShuiProvider = ({ children }) => {
 
   const { SetLoading } = useContext(SetLoadingContext);
-
-  const [fortuneData, SetFortuneDataState] = useState(null);
-
-  const [searchFortuneData, SetSearchFortuneDataState] = useState(null);
+  const [fortuneData, SetFortuneDataState] = useState(/** @type {import("../models/api").XemDiemSimrResponseModel | null} */ (null));
+  const [searchFortuneData, SetSearchFortuneDataState] = useState(/** @type {import("../models/api").TimSimPhongThuyResponseModel | null} */ (null));
 
 
   const [pageIndex, SetPageIndexState] = useState(1);

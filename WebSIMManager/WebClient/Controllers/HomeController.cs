@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Runtime;
 using System.Text.RegularExpressions;
+using Commons.CallAPIs;
 using Commons.Enums;
 using Commons.Helper;
 using Microsoft.AspNetCore.Mvc;
@@ -57,6 +58,43 @@ namespace WebClient.Controllers
             ViewBag.UseNavMenu = false;
             CheckIsMobileBrower();
             return View();
+        }
+
+        [HttpGet("goi-cuoc-vinaphone")]
+        public async Task<IActionResult> VinaphonePackages([FromQuery] string? simNumber)
+        {
+            GetNavMenuInfo();
+
+            var model = new VinaphonePackagesPageModel
+            {
+                HasSearched = simNumber != null,
+            };
+            if (simNumber == null) return View(model);
+
+            model.SimNumber = Regex.Replace(simNumber, @"[\s.\-()]", "");
+            if (model.SimNumber.StartsWith("+84"))
+                model.SimNumber = "0" + model.SimNumber[3..];
+            else if (model.SimNumber.StartsWith("84") && model.SimNumber.Length == 11)
+                model.SimNumber = "0" + model.SimNumber[2..];
+
+            if (!Regex.IsMatch(model.SimNumber, @"^0\d{9}$"))
+            {
+                model.ErrorMessage = "Vui lòng nhập số điện thoại hợp lệ gồm 10 chữ số.";
+                return View(model);
+            }
+
+            try
+            {
+                model.Packages = await VNPTCallAPI.GetAvailablePersonalizedPackages(model.SimNumber)
+                    ?? new List<Commons.Models.GetAvailablePersonalizedPackages_DATA_ITEM>();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Không tra cứu được gói cước Vinaphone");
+                model.ErrorMessage = "Chưa thể tra cứu gói cước lúc này. Vui lòng thử lại sau.";
+            }
+
+            return View(model);
         }
 
         [Route("sim-so-dep")]
@@ -486,6 +524,7 @@ namespace WebClient.Controllers
             GetNavMenuInfo();
             var simInfo = _SIMRepository.GetSIMInfo(id);
             @ViewBag.SimInfo = simInfo;
+            ViewBag.eSimPrice = eSimPrice;
             var simTypes = simInfo.SIMType;
             ViewBag.SimTypes = string.Join(",", simTypes.Distinct());
             List<SelectListItem> selectListItems = new List<SelectListItem>()
@@ -566,12 +605,9 @@ namespace WebClient.Controllers
                 new SimInOrder()
                 {
                     simId = request.SimId,
-                    simPrice = simInfo.Price,
                     usingEsim = request.UsingEsim,
                 }
             );
-            model.PriceOfSim = simInfo.Price;
-            model.PriceOrder = simInfo.Price;
             model.simInOrders = simInOrders;
             model.PhoneNum = request.CusPhone;
             model.Address = request.CusAddress + " - " + request.CusProvince;
@@ -608,8 +644,10 @@ namespace WebClient.Controllers
             var totalPrice = simProductTypeInfo.DefaulPrice;
             if (!string.IsNullOrEmpty(simIds))
             {
-                var simIdsList = simIds.Split(',').Select(s => int.Parse(s)).ToList();
-                var simInfos = _SIMRepository.GetSimInfoByIds(simIdsList).simInfos.ToList();
+                var simIdsList = NumericIdList.Parse(simIds);
+                if (simIdsList.Length == 0)
+                    return BadRequest("Danh sách SIM không hợp lệ.");
+                var simInfos = _SIMRepository.GetSimInfoByIds(simIdsList.ToList()).simInfos.ToList();
                 simNumbers = string.Join(", ", simInfos.Select(x => x.Number).ToList());
                 totalPrice = simInfos.Sum(x => x.Price);
             }
@@ -639,47 +677,10 @@ namespace WebClient.Controllers
         }
 
         [HttpPost]
-        public async Task<ActionResult> CreateSimDataOrder(
+        public ActionResult CreateSimDataOrder(
             [FromBody] OrderSIMDataOnHomeModel request
         )
         {
-            GetNavMenuInfo();
-            var simProductTypeInfo = _SIMRepository.GetProductTypeById(request.ProductTypeId);
-            var simIds = request.SimIds;
-            @ViewBag.SimIds = simIds;
-            var simNumbers = string.Empty;
-            var totalPrice = simProductTypeInfo.DefaulPrice;
-            if (!string.IsNullOrEmpty(simIds))
-            {
-                var simIdsList = simIds.Split(',').Select(s => int.Parse(s)).ToList();
-                var simInfos = _SIMRepository.GetSimInfoByIds(simIdsList).simInfos.ToList();
-                simNumbers = string.Join(", ", simInfos.Select(x => x.Number).ToList());
-                totalPrice = simInfos.Sum(x => x.Price);
-            }
-            @ViewBag.SimNumbers = simNumbers;
-            @ViewBag.TotalPrices = totalPrice;
-
-            List<SelectListItem> selectListItems = new List<SelectListItem>()
-            {
-                new SelectListItem()
-                {
-                    Value = PaymentType.COD.ToString(),
-                    Text = "Thanh toán khi nhận hàng",
-                    Selected = true,
-                },
-                new SelectListItem()
-                {
-                    Value = PaymentType.Online.ToString(),
-                    Text = "Thanh toán online",
-                },
-                new SelectListItem()
-                {
-                    Value = PaymentType.Company.ToString(),
-                    Text = "Xuất hóa đơn công ty",
-                },
-            };
-            @ViewBag.PayOrderType = selectListItems;
-
             SIMOrderModel model = new SIMOrderModel();
             List<SimInOrder> simInOrders = new List<SimInOrder>();
             if (String.IsNullOrEmpty(request.SimIds))
@@ -688,7 +689,7 @@ namespace WebClient.Controllers
                     request.Amount,
                     request.ProductTypeId
                 );
-                if (simDataIds.Count() <= 0)
+                if (simDataIds.Count != request.Amount)
                 {
                     ResponseDataModel<string> resp = new();
                     resp.Code = "-2";
@@ -699,20 +700,25 @@ namespace WebClient.Controllers
                 {
                     foreach (var simId in simDataIds)
                     {
-                        var simInfo = _SIMRepository.GetSIMInfo(simId);
                         simInOrders.Add(
                             new SimInOrder()
                             {
                                 simId = simId,
-                                simPrice = simInfo.Price,
                                 usingEsim = request.BuyEsim,
                             }
                         );
                     }
                 }
             }
-            var productType = _SIMRepository.GetProductTypeById(request.ProductTypeId);
-            var Price = request.PriceOrder;
+            else
+            {
+                foreach (var value in request.SimIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (!int.TryParse(value, out var simId) || simId <= 0)
+                        return Json(new ResponseDataModel<int> { Code = "0", Message = "Danh sách SIM không hợp lệ." });
+                    simInOrders.Add(new SimInOrder { simId = simId, usingEsim = request.BuyEsim });
+                }
+            }
             model.simInOrders = simInOrders;
             model.PhoneNum = request.CusPhone;
             model.Address = request.CusAddress + " - " + request.CusProvince;
@@ -721,8 +727,6 @@ namespace WebClient.Controllers
             {
                 model.Note += " - Mua eSim";
             }
-            model.PriceOfSim = Price;
-            model.PriceOrder = Price;
             model.Name = request.CusName;
             model.UserBuyId = new Guid("08dc44ac-5797-4335-8ea0-3a97bd9a08e5");
             if (request.PaymentMethod == 0)
@@ -764,28 +768,25 @@ namespace WebClient.Controllers
             ResponseDataModel<int> resp = new();
             SIMOrderModel model = new SIMOrderModel();
             List<SimInOrder> simIds = new();
-            double totalPrice = 0;
             List<int> ids = new();
             foreach (var item in request.ItemInCarts)
             {
-                totalPrice += item.Price * item.Qty;
-                if (item.Esim)
-                    totalPrice += eSimPrice * item.Qty;
                 if (item.Type == SIMProductType.Normal)
                 {
+                    if (item.Qty != 1)
+                        return Json(new ResponseDataModel<int> { Code = "-2", Message = "Số lượng SIM trong giỏ hàng không hợp lệ." });
                     simIds.Add(
                         new()
                         {
                             simId = item.Id,
                             usingEsim = item.Esim,
-                            simPrice = item.Price,
                         }
                     );
                 }
                 else
                 {
                     ids = _SIMRepository.GetSimIdsRandom(item.Qty, item.Id);
-                    if (ids.Count() <= 0)
+                    if (ids.Count != item.Qty)
                     {
                         resp.Code = "-2";
                         resp.Message =
@@ -798,13 +799,11 @@ namespace WebClient.Controllers
                     {
                         foreach (var simId in ids)
                         {
-                            var simInfo = _SIMRepository.GetSIMInfo(simId);
                             simIds.Add(
                                 new()
                                 {
                                     simId = simId,
                                     usingEsim = item.Esim,
-                                    simPrice = simInfo.Price,
                                 }
                             );
                         }
@@ -812,8 +811,6 @@ namespace WebClient.Controllers
                 }
             }
 
-            model.PriceOfSim = totalPrice;
-            model.PriceOrder = totalPrice;
             model.simInOrders = simIds;
             model.PhoneNum = request.CusPhone;
             model.Address = request.CusAddress + " - " + request.CusProvince;

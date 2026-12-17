@@ -1,9 +1,9 @@
-import React, { createContext, useState, useContext, useRef } from "react";
+import React, { createContext, useState, useContext, useRef, useEffect } from "react";
 import axios from "axios";
 import Config from "../constants/Config";
 import { AuthContext } from "./AuthContext";
 import { SetLoadingContext } from "./SetLoadingContext";
-import { ToastAndroid } from "react-native";
+import { showAppMessage } from "../utils/showAppMessage";
 const SearchContext = createContext();
 
 const SearchProvider = ({ children }) => {
@@ -15,9 +15,33 @@ const SearchProvider = ({ children }) => {
   const [simTypes, SetSimTypeState] = useState(null);
   const [sortType, SetSortByState] = useState(0);
   const [pageIndex, SetPageIndexState] = useState(1);
-  const [searchResult, SetSearchResultState] = useState(null);
+  const [searchResult, SetSearchResultState] = useState(/** @type {import("../models/api").SimOnAppModel[] | null} */ (null));
   const [isSearching, SetIsSearchingState] = useState(false);
   const searchRequestIdRef = useRef(0);
+  const [searchError, setSearchError] = useState(null);
+  const lastSearchRef = useRef(null);
+
+  const reportSearchError = (error) => {
+    const status = error.response?.status;
+    const message = error.response?.data?.message;
+    setSearchError(
+      status >= 500
+        ? `Máy chủ tìm SIM đang gặp lỗi (HTTP ${status}). Vui lòng thử lại sau.`
+        : typeof message === "string" && message.trim()
+          ? message
+          : error.code === "ECONNABORTED"
+            ? "Tìm kiếm quá thời gian chờ. Vui lòng thử lại."
+            : "Không tải được dữ liệu SIM. Vui lòng kiểm tra kết nối và thử lại.",
+    );
+    SetSearchResultState([]);
+    SetIsSearchingState(false);
+  };
+  const retrySearch = () => {
+    if (!isSearching) return lastSearchRef.current?.();
+  };
+  const pagingRef = useRef({ requestId: -1, page: 1, loading: false, ended: false });
+  const [pagingRequestId, setPagingRequestId] = useState(null);
+  const [endedRequestId, setEndedRequestId] = useState(null);
 
   const [subscriptionTypes, SetSubscriptionState] = useState([]);
   const [avoidNumberTypes, SetAvoidNumberState] = useState([]);
@@ -25,17 +49,32 @@ const SearchProvider = ({ children }) => {
   const [isAvoidSixDigit, SetAvoidSixDigitState] = useState(true);
   //
   const [isDeleteAllFilter, SetDeleteAllFilter] = useState(false);
+  const [simUserInfo, SetSimUserState] = useState(/** @type {import("../models/api").SimInfoOfUserModel | null} */ (null));
 
-  const [simUserInfo, SetSimUserState] = useState(null);
+  useEffect(() => {
+    if (!userToken) SetSimUserState(null);
+  }, [userToken]);
 
-  async function processSearchAsyncTask(responseArray) {
-    try {
-      // Use response array directly to reduce processing overhead
-      SetSearchResultState(responseArray ? Array.from(responseArray) : []);
-    } catch (error) {
-      // Xử lý lỗi nếu có
-      console.error("Error:", error);
+  const searchSimRequest = async (requestBody, requestOptions) => {
+    console.log("[search-sim] outgoing request", {
+      method: "POST",
+      url: Config.BASE_URL + "/api/sim/search-sim",
+      headers: requestOptions?.headers,
+      timeoutMs: requestOptions?.timeout,
+      body: requestBody,
+    });
+    return axios.post(
+      Config.BASE_URL + "/api/sim/search-sim",
+      requestBody,
+      requestOptions,
+    );
+  };
+
+  function processSearchAsyncTask(responseArray) {
+    if (!Array.isArray(responseArray)) {
+      throw new Error("Unexpected SIM search response");
     }
+    SetSearchResultState(responseArray);
   }
   async function processPagingAsyncTask(responseArray) {
     try {
@@ -56,14 +95,20 @@ const SearchProvider = ({ children }) => {
   };
   //
   const searchPaging = (options = {}) => {
-    if (!(options && options.suppressLoading)) SetLoading(true);
+    if (isSearching || !searchResult?.length) return Promise.resolve(false);
     const requestId = searchRequestIdRef.current;
-    return axios
-      .post(
-        Config.BASE_URL + "/api/sim/search",
+    if (pagingRef.current.requestId !== requestId) {
+      pagingRef.current = { requestId, page: pageIndex, loading: false, ended: false };
+    }
+    const paging = pagingRef.current;
+    if (paging.loading || paging.ended) return Promise.resolve(false);
+    paging.loading = true;
+    setPagingRequestId(requestId);
+    const nextPage = paging.page + 1;
+    return searchSimRequest(
         {
           isPaged: true,
-          pageIndex: pageIndex + 1,
+          pageIndex: nextPage,
           pageSize: 50,
           keyword: keyWord,
           networkIds: networkTypes,
@@ -78,6 +123,7 @@ const SearchProvider = ({ children }) => {
           userId: userInfos?.id ?? null,
         },
         {
+          timeout: 15000,
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
@@ -86,20 +132,25 @@ const SearchProvider = ({ children }) => {
       )
       .then((response) => {
         if (requestId !== searchRequestIdRef.current) return false;
+        if (!Array.isArray(response.data)) throw new Error("Invalid search page");
         processPagingAsyncTask(response.data);
-        SetPageIndexState(pageIndex + 1);
-        if (!(options && options.suppressLoading)) SetLoading(false);
+        paging.page = nextPage;
+        SetPageIndexState(nextPage);
+        if (response.data.length === 0) {
+          paging.ended = true;
+          setEndedRequestId(requestId);
+        }
         return true;
       })
       .catch((error) => {
         if (requestId !== searchRequestIdRef.current) return false;
-        ToastAndroid.showWithGravity(
-          "Tìm kiếm thất bại!",
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
-        if (!(options && options.suppressLoading)) SetLoading(false);
+        const message = "Không tải được trang tiếp theo. Vui lòng thử lại.";
+        showAppMessage(message);
         return false;
+      })
+      .finally(() => {
+        paging.loading = false;
+        if (requestId === searchRequestIdRef.current) setPagingRequestId(null);
       });
   };
 
@@ -117,6 +168,8 @@ const SearchProvider = ({ children }) => {
   // một luồng tìm kiếm mới từ Home hoặc danh mục SIM.
   const ClearSearchFilters = () => {
     searchRequestIdRef.current += 1;
+    setSearchError(null);
+    lastSearchRef.current = null;
     SetKeyWordState("");
     SetNetWorksState([]);
     SetPriceState({ min: 0, max: 0 });
@@ -134,8 +187,10 @@ const SearchProvider = ({ children }) => {
 
   //
   const search = (keyWorkS, pricesX, netWorkS, simTypeS, options = {}) => {
+    lastSearchRef.current = () => search(keyWorkS, pricesX, netWorkS, simTypeS, options);
     if (!(options && options.suppressLoading)) SetLoading(true);
     const requestId = ++searchRequestIdRef.current;
+    setSearchError(null);
     SetPageIndexState(1);
     SetSearchResultState(null);
     SetIsSearchingState(true);
@@ -154,32 +209,26 @@ const SearchProvider = ({ children }) => {
     const subscriptionsForSearch = resetFilters ? [] : subscriptionTypes;
     const avoidNumbersForSearch = resetFilters ? [] : avoidNumberTypes;
     const avoidSixForSearch = resetFilters ? true : isAvoidSixDigit;
-    var newSimType = [];
-    return axios
-      .post(
-        Config.BASE_URL + "/api/sim/search",
+    const selectedSimType = simTypeS ?? (resetFilters ? null : simTypes);
+    return searchSimRequest(
         {
           isPaged: true,
           pageIndex: 1,
           pageSize: 50,
           keyword: keyWorkS,
           networkIds: netWorkS,
-          simTypeIds:
-            simTypeS == null
-              ? simTypes == null
-                ? []
-                : [simTypes]
-              : [simTypeS],
+          simTypeIds: selectedSimType == null ? [] : [selectedSimType],
           prefixs: prefixsForSearch,
           productTypeIds: subscriptionsForSearch,
           avoidNums: avoidNumbersForSearch,
           avoidSixNum: avoidSixForSearch,
-          sordBy: Config.SEARCH_SIM_SORT_TYPE.NORMAL,
+          sortBy: Config.SEARCH_SIM_SORT_TYPE.NORMAL,
           priceFrom: pricesX.min,
           priceTo: pricesX.max,
           userId: userInfos?.id ?? null,
         },
         {
+          timeout: 15000,
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
@@ -190,7 +239,7 @@ const SearchProvider = ({ children }) => {
         if (requestId !== searchRequestIdRef.current) return false;
         SetNetWorksState(netWorkS);
         SetPriceState({ min: pricesX.min, max: pricesX.max });
-        SetSimTypeState(simTypeS);
+        SetSimTypeState(selectedSimType);
         SetKeyWordState(keyWorkS);
         SetPrefixState(prefixsForSearch);
         SetSubscriptionState(subscriptionsForSearch);
@@ -208,12 +257,7 @@ const SearchProvider = ({ children }) => {
       })
       .catch((error) => {
         if (requestId !== searchRequestIdRef.current) return false;
-        ToastAndroid.showWithGravity(
-          "Tìm kiếm thất bại!",
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
-        SetSearchResultState([]);
+        reportSearchError(error);
         if (!(options && options.suppressLoading)) SetLoading(false);
         requestAnimationFrame(() => {
           if (requestId === searchRequestIdRef.current) {
@@ -234,14 +278,14 @@ const SearchProvider = ({ children }) => {
     isAvoidSix,
     sortByX,
   ) => {
+    lastSearchRef.current = () => searchFilter(networkTypesX, simTypesX, priceMin, priceMax, subscriptionX, avoidNumberX, prefixNumberX, isAvoidSix, sortByX);
     SetLoading(true);
     const requestId = ++searchRequestIdRef.current;
+    setSearchError(null);
     SetPageIndexState(1);
     SetSearchResultState(null);
     SetIsSearchingState(true);
-    return axios
-      .post(
-        Config.BASE_URL + "/api/sim/search",
+    return searchSimRequest(
         {
           isPaged: true,
           pageIndex: 1,
@@ -259,6 +303,7 @@ const SearchProvider = ({ children }) => {
           userId: userInfos?.id ?? null,
         },
         {
+          timeout: 15000,
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
@@ -289,12 +334,7 @@ const SearchProvider = ({ children }) => {
       .catch((error) => {
         if (requestId !== searchRequestIdRef.current) return false;
         console.error("Error: ", error);
-        ToastAndroid.showWithGravity(
-          "Tìm kiếm thất bại!",
-          ToastAndroid.SHORT,
-        ToastAndroid.BOTTOM,
-        );
-        SetSearchResultState([]);
+        reportSearchError(error);
         SetLoading(false);
         requestAnimationFrame(() => {
           if (requestId === searchRequestIdRef.current) {
@@ -306,14 +346,14 @@ const SearchProvider = ({ children }) => {
   };
   //
   const ResetSearchFilter = () => {
+    lastSearchRef.current = ResetSearchFilter;
     SetLoading(true);
     const requestId = ++searchRequestIdRef.current;
+    setSearchError(null);
     SetPageIndexState(1);
     SetSearchResultState(null);
     SetIsSearchingState(true);
-    return axios
-      .post(
-        Config.BASE_URL + "/api/sim/search",
+    return searchSimRequest(
         {
           isPaged: true,
           pageIndex: 1,
@@ -331,6 +371,7 @@ const SearchProvider = ({ children }) => {
           userId: userInfos?.id ?? null,
         },
         {
+          timeout: 15000,
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
@@ -361,12 +402,7 @@ const SearchProvider = ({ children }) => {
       .catch((error) => {
         if (requestId !== searchRequestIdRef.current) return false;
         console.error("Error: ", error);
-        ToastAndroid.showWithGravity(
-          "Tìm kiếm thất bại!",
-          ToastAndroid.SHORT,
-        ToastAndroid.BOTTOM,
-        );
-        SetSearchResultState([]);
+        reportSearchError(error);
         SetLoading(false);
         requestAnimationFrame(() => {
           if (requestId === searchRequestIdRef.current) {
@@ -400,6 +436,65 @@ const SearchProvider = ({ children }) => {
       });
   };
 
+  /**
+   * @param {string} simNumber
+   * @returns {Promise<import("../models/api").OwnerOfSimViewModel[]>}
+   */
+  const getSimOwnerDetails = async (simNumber) => {
+    const response = await axios.post(
+      Config.BASE_URL + "/api/sim/search-owner-of-sim",
+      { simNumber, userId: userInfos?.id ?? null },
+      {
+        timeout: 15000,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + userToken,
+        },
+      },
+    );
+    if (!Array.isArray(response.data)) {
+      throw new Error("Unexpected SIM owner response");
+    }
+    return response.data;
+  };
+
+  /**
+   * @param {string} agentUserId
+   * @param {number} pageIndex
+   * @returns {Promise<import("../models/api").SimOnAppModel[]>}
+   */
+  const getAgentSimList = async (agentUserId, pageIndex = 1) => {
+    if (!agentUserId) throw new Error("Agent user ID is required");
+    if (!userToken) throw new Error("Vui lòng đăng nhập để xem bảng số.");
+
+    const response = await axios.post(
+      Config.BASE_URL + "/api/sim/search-sim-of-agent",
+      {
+        isPaged: true,
+        pageIndex,
+        pageSize: 50,
+        keyword: "",
+        userId: agentUserId,
+        simOnAppStatus: 0,
+        sortBy: Config.SEARCH_MY_SIM_SORT_TYPE.SELLING,
+      },
+      {
+        timeout: 15000,
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + userToken,
+        },
+      },
+    );
+
+    if (!Array.isArray(response.data)) {
+      throw new Error("Unexpected agent SIM list response");
+    }
+    return response.data;
+  };
+
   return (
     <SearchContext.Provider
       value={{
@@ -414,6 +509,10 @@ const SearchProvider = ({ children }) => {
         pageIndex,
         searchResult,
         isSearching,
+        searchError,
+        retrySearch,
+        isPaging: pagingRequestId === searchRequestIdRef.current,
+        canLoadMore: !isSearching && !!searchResult?.length && endedRequestId !== searchRequestIdRef.current,
         networkTypes,
         subscriptionTypes,
         keyWord,
@@ -427,6 +526,8 @@ const SearchProvider = ({ children }) => {
 
         simUserInfo,
         GetSimOfUserInfo,
+        getSimOwnerDetails,
+        getAgentSimList,
       }}
     >
       {children}

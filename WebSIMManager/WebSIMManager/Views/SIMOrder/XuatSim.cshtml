@@ -6,6 +6,7 @@
     var orderIds = Model.OrderIds;
 }
 
+<link rel="stylesheet" href="~/css/bulk-sim-discount.css" asp-append-version="true" />
 <h1>Tạo phiếu xuất sim</h1>
 
 <div class="col-12">
@@ -110,9 +111,9 @@
                                 <input type="hidden" id="totalPriceOfSim" value="@ViewBag.TotalPriceOfSim" />
                                 <table id="myTable" class="table table-bordered table-striped" style="width: 130%;">
                                     <thead>
-                                        <tr>
+                                        <tr class="bulk-discount-group-row">
                                             <th colspan="9">Thông tin PS với KH/Đại lý mua sim</th>
-                                            <th colspan="6">Thông tin sim kí gửi và PS với đại lý có sim</th>
+                                            <th colspan="5">Thông tin sim kí gửi và PS với đại lý có sim</th>
                                         </tr>
                                         <tr>
                                             <th style="width:2%">Stt</th>
@@ -130,6 +131,7 @@
                                             <th style="width:7%">Tiền CK</th>
                                             <th style="width:7%">Giá phát sinh công nợ</th>
                                         </tr>
+                                        <partial name="_BulkSimDiscountInputRow" />
                                     </thead>
                                     <tbody>
                                         @for (int i = 0; i < Model.SimInfosInOrders.Count(); i++)
@@ -145,7 +147,7 @@
                                                 </td>
                                                 <td><input type="text" asp-for="SimInfosInOrders[i].SimNumber" readonly /></td>
                                                 <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].PriceOfSim" readonly /></td>
-                                                <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].DiscountOfSim" onchange="OnChangeDiscountOfSim(@i);" /></td>
+                                                <td><input type="text" class="form-control" inputmode="decimal" asp-for="SimInfosInOrders[i].DiscountOfSim" onchange="OnChangeDiscountOfSim(@i);" /></td>
                                                 <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].PriceOfDiscount" readonly /></td>
                                                 <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].PriceAfterDiscount" onchange="OnChangePriceAfterDiscount(@i);" /></td>
                                                 <td><input type="text" asp-for="SimInfosInOrders[i].SimSeria" /></td>
@@ -153,7 +155,7 @@
                                                 <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].SimServiceFee" onchange="OnChangeDiscountOfSim(@i);" /></td>
                                                 <td><input type="text" asp-for="SimInfosInOrders[i].AgentName" readonly /></td>
                                                 <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].PriceOfAgent" readonly /></td>
-                                                <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].DiscountOfAgent" onchange="OnChangeDiscountOfAgent(@i);" /></td>
+                                                <td><input type="text" class="form-control" inputmode="decimal" asp-for="SimInfosInOrders[i].DiscountOfAgent" onchange="OnChangeDiscountOfAgent(@i);" /></td>
                                                 <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].PriceOfDiscountAgent" readonly /></td>
                                                 <td><input type="text" class="form-control currency" data-type="currency" asp-for="SimInfosInOrders[i].PriceAfterDiscountAgent" onchange="OnChangePriceAfterDiscountAgentOfAgent(@i);" /></td>
                                             </tr>
@@ -328,6 +330,7 @@
     </div>
 </div>
 
+<script src="~/js/bulk-sim-discount.js" asp-append-version="true"></script>
 <script>
     $(function () {
         $('#OrderCollapse').removeClass("collapsed");
@@ -414,16 +417,16 @@
         priceAfterDiscount.value = parseFloat(priceOfSim.value.replaceAll(",", "")) - parseFloat(priceOfDiscount.value.replaceAll(",", ""))
         // Tính tổng tiền sim
         var table = document.getElementById('myTable');
-        var rows = table.getElementsByTagName('tr');
+        var rows = table.tBodies[0].rows;
         var totalPrice = 0;
-        for (var j = 2; j < rows.length; j++) {
-            priceAfterDiscountEl = document.getElementById('SimInfosInOrders_' + (j - 2) + '__PriceAfterDiscount');
+        for (var j = 0; j < rows.length; j++) {
+            priceAfterDiscountEl = document.getElementById('SimInfosInOrders_' + j + '__PriceAfterDiscount');
             totalPrice += parseFloat(priceAfterDiscountEl.value.replaceAll(",", ""));
             //Phí sim trắng
-            simEmbryoFeeEl = document.getElementById('SimInfosInOrders_' + (j - 2) + '__SimEmbryoFee');
+            simEmbryoFeeEl = document.getElementById('SimInfosInOrders_' + j + '__SimEmbryoFee');
             totalPrice += parseFloat(simEmbryoFeeEl.value.replaceAll(",", ""));
             //Phí dịch vụ sim
-            simServiceFeeEl = document.getElementById('SimInfosInOrders_' + (j - 2) + '__SimServiceFee');
+            simServiceFeeEl = document.getElementById('SimInfosInOrders_' + j + '__SimServiceFee');
             totalPrice += parseFloat(simServiceFeeEl.value.replaceAll(",", ""));
         }
         document.getElementById('tongGiaSim').textContent = formatCurrency(totalPrice);
@@ -441,16 +444,16 @@
         discountOfSim.value = parseInt(parseFloat(priceOfDiscount.value.replaceAll(",", "")) / parseFloat(priceOfSim.value.replaceAll(",", "")) * 100);
         // Tính tổng tiền sim
         var table = document.getElementById('myTable');
-        var rows = table.getElementsByTagName('tr');
+        var rows = table.tBodies[0].rows;
         var totalPrice = 0;
-        for (var j = 2; j < rows.length; j++) {
-            priceAfterDiscountEl = document.getElementById('SimInfosInOrders_' + (j - 2) + '__PriceAfterDiscount');
+        for (var j = 0; j < rows.length; j++) {
+            priceAfterDiscountEl = document.getElementById('SimInfosInOrders_' + j + '__PriceAfterDiscount');
             totalPrice += parseFloat(priceAfterDiscountEl.value.replaceAll(",", ""));
             //Phí sim trắng
-            simEmbryoFeeEl = document.getElementById('SimInfosInOrders_' + (j - 2) + '__SimEmbryoFee');
+            simEmbryoFeeEl = document.getElementById('SimInfosInOrders_' + j + '__SimEmbryoFee');
             totalPrice += parseFloat(simEmbryoFeeEl.value.replaceAll(",", ""));
             //Phí dịch vụ sim
-            simServiceFeeEl = document.getElementById('SimInfosInOrders_' + (j - 2) + '__SimServiceFee');
+            simServiceFeeEl = document.getElementById('SimInfosInOrders_' + j + '__SimServiceFee');
             totalPrice += parseFloat(simServiceFeeEl.value.replaceAll(",", ""));
         }
         document.getElementById('tongGiaSim').textContent = formatCurrency(totalPrice);

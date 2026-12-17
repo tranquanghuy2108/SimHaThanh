@@ -20,8 +20,7 @@ import { observer } from "mobx-react";
 import PostComment from "./PostComment";
 import { PostContext } from "../../context/PostContext";
 import { AppConst } from "../../constants/AppConst";
-import SendBird from "sendbird";
-import Config from "../../constants/Config";
+import { useSendbirdChat } from "@sendbird/uikit-react-native";
 import { AuthContext } from "../../context/AuthContext";
 import { argonTheme } from "../../constants";
 import ModerationActions from "../ModerationActions";
@@ -33,6 +32,7 @@ const Post = ({ post, images, preview, likeCount, isMeLike, commentCount }) => {
     const { GetPostComments, GetPosts, ResetComment, Like, UnLike, HideBlockedUserContent } = useContext(PostContext);
     const [isLike, SetLikeState] = useState(false);
     const { userInfos, userToken } = useContext(AuthContext);
+    const { sdk } = useSendbirdChat();
     const [isPopupVisible, setPopupVisible] = useState(false);
 
     // const { reactions, comments, shares } = post
@@ -106,32 +106,19 @@ const Post = ({ post, images, preview, likeCount, isMeLike, commentCount }) => {
 
 
 
-    const onPressChat = () => {
-        const sb = new SendBird({ appId: Config.SEND_BIRD_APP_ID });
-        sb.connect(userInfos.id, (user, error) => {
-            if (error) {
-                console.error('Error connecting to Sendbird:', error);
-            } else {
-
-                var userId1 = userInfos.id;
-                var userId2 = post.userID;
-                const params = new sb.GroupChannelParams();
-                params.isDistinct = true; // Tạo một kênh duy nhất cho hai người dùng
-                params.addUserIds([userId1, userId2]);
-
-                sb.GroupChannel.createChannel(params, (groupChannel, error) => {
-                    if (error) {
-                        console.error('Error creating group channel:', error);
-                    } else {
-                        const channelUrl = groupChannel.url;
-                        navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, { channelUrl: channelUrl });
-                     
-
-                    }
-                });
-            }
-        });
-
+    const onPressChat = async () => {
+        try {
+            const channel = await sdk.groupChannel.createDistinctChannelIfNotExist({
+                invitedUserIds: [String(userInfos.id), String(post.userID)],
+                isDistinct: true,
+            });
+            navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
+                channelUrl: channel.url,
+            });
+        } catch (error) {
+            console.error('Error opening Sendbird conversation:', error);
+            Alert.alert('Không thể mở chat', 'Vui lòng thử lại sau.');
+        }
     }
 
 

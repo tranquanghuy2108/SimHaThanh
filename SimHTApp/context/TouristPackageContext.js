@@ -8,7 +8,7 @@ const TouristPackageProvider = ({ children }) => {
 
     const { SetLoading } = useContext(SetLoadingContext);
     //
-    const [simTouristPackages, SetSimTouristPackageState] = useState(null);
+    const [simTouristPackages, SetSimTouristPackageState] = useState(/** @type {import("../models/api").ProductTypeOfSimData[] | null} */ (null));
     const GetSimTouristPackage = () => {
         SetLoading(true);
         axios.get(Config.BASE_URL + '/api/sim/get-tourist-sim',

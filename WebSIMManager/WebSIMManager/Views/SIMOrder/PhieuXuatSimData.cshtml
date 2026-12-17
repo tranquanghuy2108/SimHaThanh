@@ -170,6 +170,13 @@
 <script type="text/javascript">
     window.onload = filter(1);
     var lstOrder = [];
+    function formatSimNumbers(value) {
+        return (value || '').split(',')
+            .map(number => number.trim())
+            .filter(number => number.length > 0)
+            .map(number => $('<div>').text(number).html())
+            .join('<br>');
+    }
     function filter(page) {
         var simNumber = $('#simNumber').val();
         var code = $('#code').val();
@@ -209,7 +216,7 @@
                         + '<td>' + el.createTime + '</td>'
                         + '<td>' + el.deliveryDate + '</td>'
                         + '<td><a class="m-1" href="@Url.Action("EditXuatSim", "SIMOrder")?debtId=' + el.id + '" title="Chi tiết phiếu">' + (el.code ? el.code : '') + '</a></td>'
-                        + '<td>' + (el.listSimNumberInOrder ? el.listSimNumberInOrder : '') + '</td>'
+                        + '<td>' + formatSimNumbers(el.listSimNumberInOrder) + '</td>'
                         + '<td>' + formatCurrency(el.orderPrice) + '</td>'
                         + '<td>' + formatCurrency(el.tienDaThu) + '</td>'
                         + '<td>' + formatCurrency(el.phaiThuConLai) + '</td>'
@@ -343,10 +350,14 @@
 
     function exportReport() {
         Onloading();
+        var simNumber = $('#simNumber').val();
+        var code = $('#code').val();
         var agent = $('#agentIds').val();
         var staff = $('#staffIds').val();
         var status = $('#status').val();
-        var data = { "debtPrefix": "PXSCN", "apprStatus": parseInt(status), "staffIds": staff, "agentIds": agent, "pageIndex": 1, "pageSize": 2147483647 };
+        var fromDate = $('#fromDate').val() || null;
+        var toDate = $('#toDate').val() || null;
+        var data = { "debtPrefix": "PXSCN", "simNumber": simNumber, "code": code, "codCode": "", "apprStatus": parseInt(status), "staffIds": staff, "agentIds": agent, "pageIndex": 1, "pageSize": 2147483647, "pxSimData": true, "fromDate": fromDate, "toDate": toDate };
         $.ajax({
             url: '@Url.Action("ExportPhieuXuatSim", "SIMOrder")',
             type: "POST",

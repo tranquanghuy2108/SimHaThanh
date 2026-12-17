@@ -1,8 +1,8 @@
-import React, { createContext, useEffect, useState } from "react";
+import React, { createContext, useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import Config from "../constants/Config";
-import { Alert, Platform, ToastAndroid } from "react-native";
+import { showAppMessage } from "../utils/showAppMessage";
 export const AuthContext = createContext();
 
 export const isEmptyAuthValue = (value) => {
@@ -12,34 +12,169 @@ export const isEmptyAuthValue = (value) => {
   return false;
 };
 
-const showMessage = (message, long = false) => {
-  if (Platform.OS === "android") {
-    ToastAndroid.showWithGravity(
-      message,
-      long ? ToastAndroid.LONG : ToastAndroid.SHORT,
-      ToastAndroid.BOTTOM,
-    );
-  } else {
-    Alert.alert("Thông báo", message);
-  }
-};
+const showMessage = (message, long = false) =>
+  showAppMessage(message, { duration: long ? "long" : "short" });
 
 export const AuthProvider = ({ children }) => {
   const [isLoading, setIsLoading] = useState(false);
-  const [userInfos, setUserInfos] = useState(null);
+  const [userInfos, setUserInfos] = useState(/** @type {import("../models/api").UserInfoAPIModels | null} */ (null));
   const [userToken, setUserToken] = useState(null);
   const [isRegisterSuccess, SetRegisterState] = useState(false);
-  const [userInfoData, SetUserInfoDataState] = useState(null);
-  const [spContact, SetSupportContactState] = useState([]);
-  const [configData, SetConfigState] = useState(null);
-  const [bankInfo, SetBankInfoState] = useState(null);
+  const [userInfoData, SetUserInfoDataState] = useState(/** @type {import("../models/api").UserInfoAPIModels | null} */ (null));
+  const [spContact, SetSupportContactState] = useState(/** @type {import("../models/api").SPContactViewModel[]} */ ([]));
+  const [configData, SetConfigState] = useState(/** @type {import("../models/api").AppSysConfigModel | null} */ (null));
+  const [bankInfo, SetBankInfoState] = useState(/** @type {import("../models/api").BankModels | null} */ (null));
+  const userTokenRef = useRef(userToken);
+  const userInfosRef = useRef(userInfos);
+  const refreshPromiseRef = useRef(null);
+  const expiredSessionHandledRef = useRef(false);
+  userTokenRef.current = userToken;
+  userInfosRef.current = userInfos;
   const isAuthenticated =
     !isEmptyAuthValue(userInfos) && !isEmptyAuthValue(userToken);
 
+  useEffect(() => {
+    const interceptorId = axios.interceptors.response.use(
+      (response) => response,
+      async (error) => {
+        const request = error.config;
+        const requestUrl = String(request?.url || "");
+        const authorization =
+          request?.headers?.get?.("Authorization") ||
+          request?.headers?.Authorization ||
+          request?.headers?.authorization;
+        const isAuthEndpoint =
+          requestUrl.includes("/api/account/authenticate") ||
+          requestUrl.includes("/api/account/refresh");
+
+        if (
+          error.response?.status !== 401 ||
+          !request ||
+          request._retriedAfterRefresh ||
+          isAuthEndpoint ||
+          !String(authorization || "").startsWith("Bearer ")
+        ) {
+          return Promise.reject(error);
+        }
+
+        const currentToken = userTokenRef.current;
+        const currentUser = userInfosRef.current;
+        if (isEmptyAuthValue(currentToken) || isEmptyAuthValue(currentUser?.refreshToken)) {
+          return Promise.reject(error);
+        }
+
+        const failedToken = String(authorization).slice("Bearer ".length);
+        if (currentToken !== failedToken) {
+          request.headers = request.headers || {};
+          if (typeof request.headers.set === "function") {
+            request.headers.set("Authorization", `Bearer ${currentToken}`);
+          } else {
+            request.headers.Authorization = `Bearer ${currentToken}`;
+          }
+          return axios(request);
+        }
+
+        request._retriedAfterRefresh = true;
+
+        try {
+          if (!refreshPromiseRef.current) {
+            refreshPromiseRef.current = (async () => {
+              const currentUser = userInfosRef.current;
+              const refreshToken = currentUser?.refreshToken;
+              if (isEmptyAuthValue(refreshToken)) {
+                throw new Error("Missing refresh token");
+              }
+
+              const refreshResponse = await axios.post(
+                Config.BASE_URL + "/api/account/refresh",
+                { refreshToken },
+                {
+                  headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                  },
+                },
+              );
+              const envelope = refreshResponse.data;
+              if (envelope?.code != null && String(envelope.code) !== "1") {
+                throw new Error(envelope.message || "Token refresh failed");
+              }
+
+              const refreshedUser = envelope?.data || envelope;
+              const nextToken =
+                refreshedUser?.token ||
+                refreshedUser?.accessToken ||
+                refreshedUser?.access_token;
+              if (isEmptyAuthValue(nextToken)) {
+                throw new Error("Refresh response did not contain an access token");
+              }
+
+              const nextUser = {
+                ...currentUser,
+                ...refreshedUser,
+                token: nextToken,
+                refreshToken:
+                  refreshedUser?.refreshToken ||
+                  refreshedUser?.refresh_token ||
+                  refreshToken,
+              };
+              if (
+                userTokenRef.current !== currentToken ||
+                userInfosRef.current?.id !== currentUser?.id
+              ) {
+                throw new Error("Session changed while refreshing token");
+              }
+              await AsyncStorage.multiSet([
+                ["UserToken", JSON.stringify(nextToken)],
+                ["UserInfo", JSON.stringify(nextUser)],
+              ]);
+              userTokenRef.current = nextToken;
+              userInfosRef.current = nextUser;
+              setUserToken(nextToken);
+              setUserInfos(nextUser);
+              expiredSessionHandledRef.current = false;
+              return nextToken;
+            })().finally(() => {
+              refreshPromiseRef.current = null;
+            });
+          }
+
+          const refreshedToken = await refreshPromiseRef.current;
+          request.headers = request.headers || {};
+          if (typeof request.headers.set === "function") {
+            request.headers.set("Authorization", `Bearer ${refreshedToken}`);
+          } else {
+            request.headers.Authorization = `Bearer ${refreshedToken}`;
+          }
+          return axios(request);
+        } catch (refreshError) {
+          if (userTokenRef.current !== failedToken || !userInfosRef.current) {
+            return Promise.reject(error);
+          }
+          if (!expiredSessionHandledRef.current) {
+            expiredSessionHandledRef.current = true;
+            userTokenRef.current = null;
+            userInfosRef.current = null;
+            setUserToken(null);
+            setUserInfos(null);
+            SetUserInfoDataState(null);
+            AsyncStorage.multiRemove(["UserToken", "UserInfo"]).catch(() => undefined);
+            showMessage("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+          }
+          return Promise.reject(error);
+        }
+      },
+    );
+
+    return () => axios.interceptors.response.eject(interceptorId);
+  }, []);
+
   const SetUserInfoByStorage = (userInfo) => {
+    userInfosRef.current = userInfo;
     setUserInfos(userInfo);
   };
   const SetUserTokenByStorage = (userToken) => {
+    userTokenRef.current = userToken;
     setUserToken(userToken);
   };
   const login = async (phoneNumber, password, rememberMe) => {
@@ -50,7 +185,13 @@ export const AuthProvider = ({ children }) => {
         { username: phoneNumber, password, rememberMe },
         { headers: { Accept: "*/*", "Content-Type": "application/json" } },
       );
-      const userInfo = response?.data;
+      const authenticatedUserInfo = response?.data;
+      const userInfo = authenticatedUserInfo
+        ? {
+            ...authenticatedUserInfo,
+            username: authenticatedUserInfo.username || phoneNumber,
+          }
+        : authenticatedUserInfo;
       if (String(response?.code) !== "1" || isEmptyAuthValue(userInfo?.token)) {
         return {
           success: false,
@@ -64,6 +205,9 @@ export const AuthProvider = ({ children }) => {
         ["UserToken", JSON.stringify(userInfo.token)],
         ["UserInfo", JSON.stringify(userInfo)],
       ]);
+      expiredSessionHandledRef.current = false;
+      userTokenRef.current = userInfo.token;
+      userInfosRef.current = userInfo;
       setUserToken(userInfo.token);
       setUserInfos(userInfo);
       return { success: true };
@@ -80,23 +224,31 @@ export const AuthProvider = ({ children }) => {
       setIsLoading(false);
     }
   };
-  const logout = () => {
+  const logout = async () => {
     setIsLoading(false);
-    AsyncStorage.removeItem("UserInfo");
-    AsyncStorage.getAllKeys()
-      .then((keys) => {
-        const keysToRemove = keys.filter(
-          (key) =>
-            key !== "CommunityTermsVersion" &&
-            key !== "CommunityTermsPromptSeen" &&
-            !key.startsWith("BlockedUserIds:"),
-        );
-        return AsyncStorage.multiRemove(keysToRemove);
-      })
-      .then(() => {})
-      .catch((error) => {});
+    userInfosRef.current = null;
+    userTokenRef.current = null;
+    expiredSessionHandledRef.current = false;
     setUserInfos(null);
     setUserToken(null);
+    SetUserInfoDataState(null);
+    SetSupportContactState([]);
+    SetBankInfoState(null);
+    SetRegisterState(false);
+    try {
+      const keys = await AsyncStorage.getAllKeys();
+      const keysToRemove = keys.filter(
+        (key) =>
+          key !== "CommunityTermsVersion" &&
+          key !== "CommunityTermsPromptSeen",
+      );
+      if (keysToRemove.length) await AsyncStorage.multiRemove(keysToRemove);
+    } catch (error) {
+      await AsyncStorage.multiRemove(["UserInfo", "UserToken"]).catch(
+        () => undefined,
+      );
+    }
+    return true;
   };
 
   const register = async (phoneNumber, fullName, password, rePassword) => {
@@ -138,32 +290,52 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const DeleteAccount = () => {
-    axios
-      .post(Config.BASE_URL + "/api/account/delete-account", userInfos.id, {
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + userToken,
+  const DeleteAccount = async () => {
+    if (!userInfos?.id || !userToken) {
+      return {
+        success: false,
+        message: "Vui lòng đăng nhập lại trước khi xóa tài khoản.",
+      };
+    }
+
+    try {
+      const response = await axios.post(
+        Config.BASE_URL + "/api/account/delete-account",
+        userInfos.id,
+        {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + userToken,
+          },
         },
-      })
-      .then((response) => {
-        ToastAndroid.showWithGravity(
-          "Xóa tài khoản thành công!",
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
-        logout();
-        return true;
-      })
-      .catch((error) => {
-        ToastAndroid.showWithGravity(
-          `Xóa tài khoản thất bại. ${error.response.data.message}`,
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
-        return false;
-      });
+      );
+
+      const result = response.data;
+      if (result?.code != null && String(result.code) !== "1") {
+        return {
+          success: false,
+          message:
+            result.message || "Không thể xóa tài khoản. Vui lòng thử lại.",
+        };
+      }
+
+      return {
+        success: true,
+        message: result?.message || "Tài khoản của bạn đã được xóa thành công.",
+      };
+    } catch (error) {
+      const responseMessage = error.response?.data?.message;
+      return {
+        success: false,
+        message:
+          typeof responseMessage === "string" && responseMessage.trim()
+            ? responseMessage
+            : error.response
+              ? "Không thể xóa tài khoản. Vui lòng thử lại sau."
+              : "Không thể kết nối đến máy chủ. Kiểm tra mạng và thử lại.",
+      };
+    }
   };
 
   const changePassword = async (password, newPassword, reNewPassword) => {
@@ -187,20 +359,12 @@ export const AuthProvider = ({ children }) => {
         },
       );
 
-      ToastAndroid.showWithGravity(
-        "Đổi mật khẩu thành công!",
-        ToastAndroid.LONG,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage("Đổi mật khẩu thành công!", { duration: "long" });
       setIsLoading(false);
       return true;
     } catch (error) {
       setIsLoading(false);
-      ToastAndroid.showWithGravity(
-        `Đổi mật khẩu thất bại. ${error.response.data.message}`,
-        ToastAndroid.SHORT,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage(`Đổi mật khẩu thất bại. ${error.response?.data?.message || "Vui lòng thử lại."}`);
       return false;
     }
   };
@@ -272,6 +436,7 @@ export const AuthProvider = ({ children }) => {
       const uInfo = response.data?.data || response.data;
 
       setUserInfos(uInfo);
+      userInfosRef.current = uInfo;
       await AsyncStorage.setItem("UserInfo", JSON.stringify(uInfo));
       setIsLoading(false);
       return true;
@@ -310,7 +475,6 @@ export const AuthProvider = ({ children }) => {
   };
   //
   const GetConfigData = () => {
-    setIsLoading(true);
     axios
       .post(
         Config.BASE_URL + "/api/account/get-config",
@@ -319,20 +483,20 @@ export const AuthProvider = ({ children }) => {
           headers: {
             Accept: "application/json",
             "Content-Type": "application/json",
-            Authorization: "Bearer " + userToken,
           },
         },
       )
       .then((response) => {
-        console.log("GetConfigData", response.data);
         SetConfigState(response.data);
-        setIsLoading(false);
       })
       .catch((error) => {
         SetConfigState(null);
-        setIsLoading(false);
       });
   };
+
+  useEffect(() => {
+    GetConfigData();
+  }, []);
 
   //
   const SetRegister = (active) => {

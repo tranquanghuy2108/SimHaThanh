@@ -1,4 +1,4 @@
-﻿ using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Models.Responses;
@@ -19,19 +19,27 @@ namespace WebSIMAPI.Controllers
         private readonly ISystemConfigRepository _systemConfigRepository;
         private readonly IBankRepository _bankRepository;
 
-        public AccountController(IAccountRepository accountRepository, IContactRepository contactRepository, ISystemConfigRepository systemConfigRepository, IBankRepository bankRepository)
+        public AccountController(
+            IAccountRepository accountRepository,
+            IContactRepository contactRepository,
+            ISystemConfigRepository systemConfigRepository,
+            IBankRepository bankRepository
+        )
         {
             _accountRepository = accountRepository;
             _contactRepository = contactRepository;
             _systemConfigRepository = systemConfigRepository;
             _bankRepository = bankRepository;
         }
+
         [EnableCors("MyPolicy")]
         [HttpPost("authenticate")]
         [AllowAnonymous]
+        [ProducesResponseType(typeof(ResponseDataModel<UserInfoAPIModels>), 200)]
         public async Task<IActionResult> Authenticate([FromBody] LoginRequest request)
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
 
             var response = await _accountRepository.AuthenticateAPI(request, isCMS: false);
 
@@ -42,13 +50,39 @@ namespace WebSIMAPI.Controllers
             return Ok(response);
         }
 
+        public sealed class RefreshRequest
+        {
+            public string RefreshToken { get; set; } = "";
+        }
+
+        [HttpPost("refresh")]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(ResponseDataModel<UserInfoAPIModels>), 200)]
+        public async Task<IActionResult> Refresh([FromBody] RefreshRequest request)
+        {
+            var result = await _accountRepository.RefreshApiToken(request.RefreshToken);
+            return result.Code == "1" ? Ok(result) : Unauthorized(result);
+        }
+
+        [HttpPost("logout")]
+        [AllowAnonymous]
+        [ProducesResponseType(200)]
+        public async Task<IActionResult> Logout([FromBody] RefreshRequest request)
+        {
+            return await _accountRepository.RevokeApiToken(request.RefreshToken)
+                ? Ok()
+                : BadRequest();
+        }
+
         // POST api/<AccountController
         [EnableCors("MyPolicy")]
         [HttpPost("register")]
         [AllowAnonymous]
-        public async Task<IActionResult> Register([FromBody] UserMobileCreateRequest userCreateRequest)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult Register([FromBody] UserMobileCreateRequest userCreateRequest)
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
 
             var result = _accountRepository.CreateUserMobile(userCreateRequest);
 
@@ -58,13 +92,19 @@ namespace WebSIMAPI.Controllers
             }
             return Ok(result);
         }
+
         // POST api/<AccountController>
         [EnableCors("MyPolicy")]
         [HttpPost("change-password")]
         [Authorize]
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
         public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId))
+                return Unauthorized();
+            request.id = currentUserId;
 
             var result = await _accountRepository.ChangePassword(request);
 
@@ -79,11 +119,25 @@ namespace WebSIMAPI.Controllers
         [EnableCors("MyPolicy")]
         [HttpPost("update-info")]
         [Authorize]
-        public  IActionResult UpdateUserInfo([FromBody] UserEditRequest request)
+        [ProducesResponseType(typeof(ResponseDataModel<UserInfoModels>), 200)]
+        public IActionResult UpdateUserInfo([FromBody] UserMobileUpdateRequest request)
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId))
+                return Unauthorized();
 
-            var result = _accountRepository.Update(request, true);
+            var update = new UserEditRequest
+            {
+                Id = currentUserId,
+                FullName = request.FullName,
+                Email = request.Email,
+                Address = request.Address,
+                Avatar = request.Avatar,
+                Website = request.Website,
+                Remark = request.Remark,
+            };
+            var result = _accountRepository.Update(update, currentUserId, true);
 
             if (result.Code != "1")
             {
@@ -96,9 +150,11 @@ namespace WebSIMAPI.Controllers
         [EnableCors("MyPolicy")]
         [HttpPost("delete-account")]
         [Authorize]
-        public IActionResult UpdateUserInfo([FromBody] Guid userId)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult DeleteAccount()
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId))
+                return Unauthorized();
 
             var result = _accountRepository.Delete(userId, userId.ToString());
 
@@ -108,43 +164,55 @@ namespace WebSIMAPI.Controllers
             }
             return Ok(result);
         }
+
         // POST api/<AccountController>
         [EnableCors("MyPolicy")]
         [HttpPost("get-userinfo")]
         [Authorize]
-        public IActionResult GetUserInfo([FromBody] Guid userId)
+        [ProducesResponseType(typeof(UserInfoAPIModels), 200)]
+        public IActionResult GetUserInfo()
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId))
+                return Unauthorized();
 
             var result = _accountRepository.GetUserForApp(userId);
 
             return Ok(result);
         }
+
         [HttpPost("get-spcontact")]
         [Authorize]
+        [ProducesResponseType(typeof(List<SPContactViewModel>), 200)]
         public IActionResult GetSPContact()
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
 
             var result = _contactRepository.GetSPContactAPI();
 
             return Ok(result);
         }
+
         [HttpPost("get-config")]
-        [Authorize]
+        [AllowAnonymous]
+        [ProducesResponseType(typeof(AppSysConfigModel), 200)]
         public IActionResult GetAppSysConfig()
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
 
             var result = _systemConfigRepository.GetAppSysConfig();
 
             return Ok(result);
         }
+
         [HttpPost("get-bankInfo")]
         [Authorize]
+        [ProducesResponseType(typeof(BankModels), 200)]
         public IActionResult GetBankInfo()
         {
-            if (!ModelState.IsValid) return BadRequest(ModelState);
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
 
             var result = _bankRepository.GetBankForApp();
 

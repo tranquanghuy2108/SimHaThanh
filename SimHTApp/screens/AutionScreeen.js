@@ -15,7 +15,6 @@ import {
   TextInput,
   StyleSheet,
   SafeAreaView,
-  ToastAndroid,
   StatusBar,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";

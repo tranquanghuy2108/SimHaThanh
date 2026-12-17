@@ -8,7 +8,6 @@ import {
   TextInput,
   StyleSheet,
   SafeAreaView,
-  ToastAndroid,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import MasonryList from "@react-native-seoul/masonry-list";
@@ -25,6 +24,7 @@ import {
   responsiveScreenWidth,
   responsiveScreenFontSize,
 } from "react-native-responsive-dimensions";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const SimValuationScreen = ({ navigation }) => {
   const { valueSimData } = useContext(FengShuiContext);
@@ -92,11 +92,7 @@ const SimValuationScreen = ({ navigation }) => {
                 if (isValidPhoneNumber(valuationSearch)) {
                   ValuateSim(valuationSearch);
                 } else {
-                  ToastAndroid.showWithGravity(
-                    "Vui Lòng Kiểm Tra Lại Thông Tin!",
-                    ToastAndroid.SHORT,
-                    ToastAndroid.BOTTOM,
-                  );
+                  showAppMessage("Vui Lòng Kiểm Tra Lại Thông Tin!");
                 }
               }}
             >

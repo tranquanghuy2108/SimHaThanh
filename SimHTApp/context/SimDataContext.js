@@ -2,20 +2,9 @@ import React, { createContext, useState, useContext, useRef } from "react";
 import axios from "axios";
 import Config from "../constants/Config";
 import { SetLoadingContext } from "./SetLoadingContext";
-import { Alert, Platform, ToastAndroid } from "react-native";
+import { showAppMessage } from "../utils/showAppMessage";
 
-const showSearchError = () => {
-  if (Platform.OS === "android") {
-    ToastAndroid.showWithGravity(
-      "Tìm kiếm thất bại!",
-      ToastAndroid.SHORT,
-      ToastAndroid.BOTTOM,
-    );
-    return;
-  }
-
-  Alert.alert("Thông báo", "Tìm kiếm thất bại!");
-};
+const showSearchError = () => showAppMessage("Tìm kiếm thất bại!");
 const SimDataContext = createContext();
 
 const SimDataProvider = ({ children }) => {
@@ -23,7 +12,7 @@ const SimDataProvider = ({ children }) => {
   const [keyWord, SetKeyWordState] = useState("");
   const [sortType, SetSortByState] = useState(0);
   const [pageIndex, SetPageIndexState] = useState(1);
-  const [searchResult, SetSearchResultState] = useState(null);
+  const [searchResult, SetSearchResultState] = useState(/** @type {import("../models/api").SimOnAppModel[] | null} */ (null));
   const [isSearching, SetIsSearchingState] = useState(false);
   const searchRequestIdRef = useRef(0);
 
@@ -39,10 +28,8 @@ const SimDataProvider = ({ children }) => {
   const [updateSortBy, setUpdateSortByState] = useState(sortType);
 
   const [resetFrameState, SetResetFrameState] = useState(false);
-
-  const [packageSimDatas, SetPackageSimState] = useState([]);
-
-  const [countryData, SetCountryState] = useState([]);
+  const [packageSimDatas, SetPackageSimState] = useState(/** @type {import("../models/api").ProductTypeModel[]} */ ([]));
+  const [countryData, SetCountryState] = useState(/** @type {import("../models/api").CountryModels[]} */ ([]));
 
   const SetUpdateSubscriptionArray = (subTyp) => {
     SetUpdateSubscriptionArrayState(subTyp);

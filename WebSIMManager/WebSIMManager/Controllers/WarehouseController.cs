@@ -94,23 +94,27 @@ namespace WebSIMManager.Controllers
             var worksheet = workbook.Worksheets.Add("Data");
 
             // Thêm dữ liệu vào worksheet
-            worksheet.Cell(1, 1).Value = "Mã phiếu nhập";
-            worksheet.Cell(1, 2).Value = "Số sim";
-            worksheet.Cell(1, 3).Value = "Seri sim";
-            worksheet.Cell(1, 4).Value = "Vị trí";
-            worksheet.Cell(1, 5).Value = "Loại sim";
-            worksheet.Cell(1, 6).Value = "Trạng thái";
-            worksheet.Cell(1, 7).Value = "Mã phiếu xuất";
+            worksheet.Cell(1, 1).Value = "Ngày tháng";
+            worksheet.Cell(1, 2).Value = "Khách hàng";
+            worksheet.Cell(1, 3).Value = "Mã phiếu nhập";
+            worksheet.Cell(1, 4).Value = "Số sim";
+            worksheet.Cell(1, 5).Value = "Seri sim";
+            worksheet.Cell(1, 6).Value = "Vị trí";
+            worksheet.Cell(1, 7).Value = "Loại sim";
+            worksheet.Cell(1, 8).Value = "Trạng thái";
+            worksheet.Cell(1, 9).Value = "Mã phiếu xuất";
 
             for (int i = 0; i < data.Data.Count; i++)
             {
-                worksheet.Cell(i + 2, 1).Value = data.Data[i].grnCode;
-                worksheet.Cell(i + 2, 2).Value = data.Data[i].Number;
-                worksheet.Cell(i + 2, 3).Value = data.Data[i].Seria;
-                worksheet.Cell(i + 2, 4).Value = data.Data[i].Position;
-                worksheet.Cell(i + 2, 5).Value = data.Data[i].MaterialCode;
-                worksheet.Cell(i + 2, 6).Value = data.Data[i].HadSelled ? "Đã bán" : "Chưa bán";
-                worksheet.Cell(i + 2, 7).Value = data.Data[i].gdnCode;
+                worksheet.Cell(i + 2, 1).Value = data.Data[i].Date;
+                worksheet.Cell(i + 2, 2).Value = data.Data[i].CustomerName;
+                worksheet.Cell(i + 2, 3).Value = data.Data[i].grnCode;
+                worksheet.Cell(i + 2, 4).Value = data.Data[i].Number;
+                worksheet.Cell(i + 2, 5).Value = data.Data[i].Seria;
+                worksheet.Cell(i + 2, 6).Value = data.Data[i].Position;
+                worksheet.Cell(i + 2, 7).Value = data.Data[i].MaterialCode;
+                worksheet.Cell(i + 2, 8).Value = data.Data[i].HadSelled ? "Đã bán" : "Chưa bán";
+                worksheet.Cell(i + 2, 9).Value = data.Data[i].gdnCode;
             }
 
             var usedRange = worksheet.RangeUsed();

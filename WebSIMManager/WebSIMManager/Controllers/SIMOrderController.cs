@@ -1137,53 +1137,59 @@ namespace WebSIMManager.Controllers
             worksheet.Cell(2, 2).Value = "Ngày lập phiếu";
             worksheet.Cell(2, 3).Value = "Mã phiếu";
             worksheet.Cell(2, 4).Value = "Số sim";
-            worksheet.Cell(2, 5).Value = "Tổng đơn hàng";
-            worksheet.Cell(2, 6).Value = "Tổng đã TT";
-            worksheet.Cell(2, 7).Value = "Còn lại chưa TT";
-            worksheet.Cell(2, 8).Value = "Ghi chú";
-            worksheet.Cell(2, 9).Value = "Tên khách hàng";
-            worksheet.Cell(2, 10).Value = "Số ĐT khách hàng";
-            worksheet.Cell(2, 11).Value = "Địa chỉ khách hàng";
-            worksheet.Cell(2, 12).Value = "Phí cộng trừ bên mua";
-            worksheet.Cell(2, 13).Value = "Tên ĐV GD hộ";
-            worksheet.Cell(2, 14).Value = "Tiền thu hộ/COD";
-            worksheet.Cell(2, 15).Value = "Phí";
-            worksheet.Cell(2, 16).Value = "Hình thức giao dịch";
-            worksheet.Cell(2, 17).Value = "Người bán";
-            worksheet.Cell(2, 18).Value = "Người lập";
-            worksheet.Cell(2, 19).Value = "Trạng thái vận chuyển";
-            worksheet.Cell(2, 20).Value = "Đã thu COD";
-            worksheet.Cell(2, 21).Value = "Trạng thái";
+            worksheet.Cell(2, 5).Value = "Số sim";
+            worksheet.Cell(2, 6).Value = "Tổng đơn hàng";
+            worksheet.Cell(2, 7).Value = "Tổng đã TT";
+            worksheet.Cell(2, 8).Value = "Còn lại chưa TT";
+            worksheet.Cell(2, 9).Value = "Ghi chú";
+            worksheet.Cell(2, 10).Value = "Tên khách hàng";
+            worksheet.Cell(2, 11).Value = "Số ĐT khách hàng";
+            worksheet.Cell(2, 12).Value = "Địa chỉ khách hàng";
+            worksheet.Cell(2, 13).Value = "Phí cộng trừ bên mua";
+            worksheet.Cell(2, 14).Value = "Tên ĐV GD hộ";
+            worksheet.Cell(2, 15).Value = "Tiền thu hộ/COD";
+            worksheet.Cell(2, 16).Value = "Phí";
+            worksheet.Cell(2, 17).Value = "Hình thức giao dịch";
+            worksheet.Cell(2, 18).Value = "Người bán";
+            worksheet.Cell(2, 19).Value = "Người lập";
+            worksheet.Cell(2, 20).Value = "Trạng thái vận chuyển";
+            worksheet.Cell(2, 21).Value = "Đã thu COD";
+            worksheet.Cell(2, 22).Value = "Trạng thái";
 
             for (int i = 0; i < data.Data.Count; i++)
             {
                 worksheet.Cell(i + 3, 1).Value = data.Data[i].CreateTime;
                 worksheet.Cell(i + 3, 2).Value = data.Data[i].DeliveryDate;
                 worksheet.Cell(i + 3, 3).Value = data.Data[i].Code;
-                worksheet.Cell(i + 3, 4).Value = data.Data[i].ListSimNumberInOrder;
-                worksheet.Cell(i + 3, 5).Value = data.Data[i].OrderPrice;
-                worksheet.Cell(i + 3, 5).Style.NumberFormat.Format = "#,##0";
-                worksheet.Cell(i + 3, 6).Value = data.Data[i].TienDaThu;
+                worksheet.Cell(i + 3, 4).Style.Alignment.WrapText = true;
+                worksheet.Cell(i + 3, 4).Value = data.Data[i]
+                    .ListSimNumberInOrder.Replace(',', '\n')
+                    .Replace(".", "");
+                worksheet.Cell(i + 3, 5).Value = data.Data[i]
+                    .ListSimNumberInOrder.Replace(',', '\n');
+                worksheet.Cell(i + 3, 6).Value = data.Data[i].OrderPrice;
                 worksheet.Cell(i + 3, 6).Style.NumberFormat.Format = "#,##0";
-                worksheet.Cell(i + 3, 7).Value = data.Data[i].PhaiThuConLai;
+                worksheet.Cell(i + 3, 7).Value = data.Data[i].TienDaThu;
                 worksheet.Cell(i + 3, 7).Style.NumberFormat.Format = "#,##0";
-                worksheet.Cell(i + 3, 8).Value = data.Data[i].Note;
-                worksheet.Cell(i + 3, 9).Value = data.Data[i].CustomerName;
-                worksheet.Cell(i + 3, 10).Value = data.Data[i].CustomerPhone;
-                worksheet.Cell(i + 3, 11).Value = data.Data[i].CustomerAddress;
-                worksheet.Cell(i + 3, 12).Value = data.Data[i].OtherFee;
-                worksheet.Cell(i + 3, 12).Style.NumberFormat.Format = "#,##0";
-                worksheet.Cell(i + 3, 13).Value = data.Data[i].ShippingName;
-                worksheet.Cell(i + 3, 14).Value = data.Data[i].COD;
-                worksheet.Cell(i + 3, 14).Style.NumberFormat.Format = "#,##0";
-                worksheet.Cell(i + 3, 15).Value = data.Data[i].ShippingFee;
+                worksheet.Cell(i + 3, 8).Value = data.Data[i].PhaiThuConLai;
+                worksheet.Cell(i + 3, 8).Style.NumberFormat.Format = "#,##0";
+                worksheet.Cell(i + 3, 9).Value = data.Data[i].Note;
+                worksheet.Cell(i + 3, 10).Value = data.Data[i].CustomerName;
+                worksheet.Cell(i + 3, 11).Value = data.Data[i].CustomerPhone;
+                worksheet.Cell(i + 3, 12).Value = data.Data[i].CustomerAddress;
+                worksheet.Cell(i + 3, 13).Value = data.Data[i].OtherFee;
+                worksheet.Cell(i + 3, 13).Style.NumberFormat.Format = "#,##0";
+                worksheet.Cell(i + 3, 14).Value = data.Data[i].ShippingName;
+                worksheet.Cell(i + 3, 15).Value = data.Data[i].COD;
                 worksheet.Cell(i + 3, 15).Style.NumberFormat.Format = "#,##0";
-                worksheet.Cell(i + 3, 16).Value = data.Data[i].FormOfDeliveryId;
-                worksheet.Cell(i + 3, 17).Value = data.Data[i].CreateBy;
-                worksheet.Cell(i + 3, 18).Value = data.Data[i].ApprovedBy;
-                worksheet.Cell(i + 3, 19).Value = data.Data[i].FlagCOD;
-                worksheet.Cell(i + 3, 20).Value = data.Data[i].FlagThuHo;
-                worksheet.Cell(i + 3, 21).Value = data.Data[i].approvedStatusStr;
+                worksheet.Cell(i + 3, 16).Value = data.Data[i].ShippingFee;
+                worksheet.Cell(i + 3, 16).Style.NumberFormat.Format = "#,##0";
+                worksheet.Cell(i + 3, 17).Value = data.Data[i].FormOfDeliveryId;
+                worksheet.Cell(i + 3, 18).Value = data.Data[i].CreateBy;
+                worksheet.Cell(i + 3, 19).Value = data.Data[i].ApprovedBy;
+                worksheet.Cell(i + 3, 20).Value = data.Data[i].FlagCOD;
+                worksheet.Cell(i + 3, 21).Value = data.Data[i].FlagThuHo;
+                worksheet.Cell(i + 3, 22).Value = data.Data[i].approvedStatusStr;
             }
 
             var title1 = worksheet.Range("A1:G1");
@@ -1216,7 +1222,7 @@ namespace WebSIMManager.Controllers
         public ActionResult GetSimIdsRandom([FromBody] RequestGetRandomSimIdsModel request)
         {
             var data = _SIMRepository.GetSimIdsRandom(request.simAmount, request.productTypeId);
-            return Json(data);
+            return Json(data.Count == request.simAmount ? data : Array.Empty<int>());
         }
 
         //
@@ -1228,7 +1234,7 @@ namespace WebSIMManager.Controllers
 
         [HttpPost]
         [Route("read-order-file")]
-        public async Task<ActionResult> ReadOrderFile(IFormFile file, string agentId)
+        public async Task<ActionResult> ReadOrderFile(IFormFile file)
         {
             var simIds = "";
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
@@ -1271,7 +1277,7 @@ namespace WebSIMManager.Controllers
                         } while (reader.NextResult());
                     }
                 }
-                simIds = _SIMRepository.GetSimIdsWithDataInFile(dataImport, agentId);
+                simIds = _SIMRepository.GetSimIdsWithDataInFile(dataImport);
                 System.IO.File.Delete(filePath);
             }
             return Json(simIds);

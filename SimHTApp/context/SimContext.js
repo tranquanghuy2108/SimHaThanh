@@ -3,17 +3,12 @@ import React, { createContext, useState, useContext } from "react";
 import axios from "axios";
 import Config from "../constants/Config";
 import { SetLoadingContext } from "./SetLoadingContext";
-import {
-  ToastAndroid
-} from "react-native";
 const SimContext = createContext();
 
 const SimProvider = ({ children }) => {
 
   const { SetLoading } = useContext(SetLoadingContext);
-
-
-  const [packageSimDatas,SetPackageSimState] = useState([]);
+  const [packageSimDatas,SetPackageSimState] = useState(/** @type {import("../models/api").ProductTypeModel[]} */ ([]));
 
 
   const GetPackageSimData = () => {

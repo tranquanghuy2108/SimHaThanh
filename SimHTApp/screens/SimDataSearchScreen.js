@@ -11,16 +11,16 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
-import SendBird from "sendbird";
+import { useSendbirdChat } from "@sendbird/uikit-react-native";
 import { argonTheme } from "../constants";
 import { AppConst } from "../constants/AppConst";
-import Config from "../constants/Config";
 import { AuthContext } from "../context/AuthContext";
 import { BottomTabContext } from "../context/BottomTabContext";
 import { SimDataContext } from "../context/SimDataContext";
 import { useLoginRequired } from "../context/LoginRequiredContext";
 import SimDataEmphasizFitler from "../customComponents/SimDataEmphasizFitler";
 import LoadingScreen from "./LoadingScreen";
+import { getOrCreateSupportChannel } from "../utils/sendbirdSupport";
 
 const formatCurrency = (value) => {
   const amount = Number(value);
@@ -37,6 +37,7 @@ const SimDataSearchScreen = ({ navigation }) => {
     useContext(SimDataContext);
   const { searchDataKey, SetDataKeySearch } = useContext(BottomTabContext);
   const { userInfos } = useContext(AuthContext);
+  const { sdk } = useSendbirdChat();
   const { requireLogin } = useLoginRequired();
   const isFetchingRef = useRef(false);
 
@@ -64,29 +65,17 @@ const SimDataSearchScreen = ({ navigation }) => {
     [countryData],
   );
 
-  const askSim = useCallback(() => {
-    const sb = new SendBird({ appId: Config.SEND_BIRD_APP_ID });
-    sb.connect(userInfos.id, (user, connectionError) => {
-      if (connectionError) {
-        console.error("Error connecting to Sendbird:", connectionError);
-        return;
-      }
-
-      const params = new sb.GroupChannelParams();
-      params.isDistinct = true;
-      params.addUserIds([userInfos.id, Config.SEND_BIRD_SUPPORT_ID]);
-      sb.GroupChannel.createChannel(params, (groupChannel, channelError) => {
-        if (channelError) {
-          console.error("Error creating group channel:", channelError);
-          return;
-        }
-
-        navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
-          channelUrl: groupChannel.url,
-        });
+  const askSim = useCallback(async () => {
+    try {
+      const channel = await getOrCreateSupportChannel(sdk, userInfos.id);
+      navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
+        channelUrl: channel.url,
       });
-    });
-  }, [navigation, userInfos?.id]);
+    } catch (error) {
+      console.error("Error opening Sendbird support chat:", error);
+      Alert.alert("Không thể mở chat", "Vui lòng thử lại sau.");
+    }
+  }, [navigation, sdk, userInfos?.id]);
 
   const orderSim = useCallback(
     (item) => {

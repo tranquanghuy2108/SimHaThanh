@@ -162,7 +162,7 @@
                 <thead>
                     <tr>
                         <th>Stt</th>
-                        <th>ESim</th>
+                        <th><label for="esimSelectAll" class="mb-0"><input id="esimSelectAll" type="checkbox" aria-label="Chọn tất cả eSIM" /> ESim</label></th>
                         <th>Số điện thoại</th>
                         <th>Seria</th>
                         <th>Giá bán lẻ</th>
@@ -186,6 +186,7 @@
         var agentSIMPrice = 0;
         var collaboratorsSIMPrice = 0;
         var eSimPrice = parseInt($('#ESim_SimPrice').val()) || 0;
+        var discountRequestVersion = 0;
 
         // Utilities
         const qs = id => document.getElementById(id);
@@ -211,6 +212,7 @@
             $(document).on('change', '#DownPayment', OnChangeDownPayment);
             $(document).on('change', '#Discount', OnChangeDiscount);
             $(document).on('change', '#MonthlyInstallmentPayment', OnChangeMonthlyInstallmentPayment);
+            $(document).on('change', '#esimSelectAll', OnClickAllESim);
 
             GetSimInfos();
             OnChangePaymentType();
@@ -329,16 +331,12 @@
                                 simPrice += parseFloat(el.price) || 0;
                                 agentSIMPrice += parseFloat(el.agentSIMPrice) || 0;
                                 collaboratorsSIMPrice += parseFloat(el.collaboratorsSIMPrice) || 0;
-                                if(el.usingEsim) {
-                                    simPrice += eSimPrice;
-                                    agentSIMPrice += eSimPrice;
-                                    collaboratorsSIMPrice += eSimPrice;
-                                }
-
+                                const hiddenEsim = qs('usingEsim_' + el.id);
+                                const isEsim = hiddenEsim ? hiddenEsim.value === 'true' : !!el.usingEsim;
                                 rows += `<tr>
                                     <td>${el.stt}</td>
                                     <td class="align-middle mt-1">
-                                        <input id="esim${el.id}" type="checkbox" value="${el.usingEsim}" onclick="OnClickESim(this, ${el.id})" ${el.usingEsim ? ' checked' : ''} />
+                                        <input id="esim${el.id}" class="esim-checkbox" type="checkbox" onclick="OnClickESim(this, ${el.id})" ${isEsim ? ' checked' : ''} />
                                     </td>
                                     <td>${el.number}</td>
                                     <td>${el.seria || ''}</td>
@@ -351,6 +349,7 @@
                                 </tr>`;
                             });
                             tbody.append(rows);
+                            SyncAllESimCheckbox();
                             // after building rows we have accumulated simPrice/agentSIMPrice/collaboratorsSIMPrice
                             // ensure PriceOfSim reflects the current selected price type
                             // (OnChangeTypePrice will read simPrice/agentSIMPrice/collaboratorsSIMPrice)
@@ -378,10 +377,11 @@
 
         function OnChangeTypePrice() {
             const priceType = qs('TypePriceSimOrder')?.value;
+            const eSimTotal = $('#simInfoTbl tbody .esim-checkbox:checked').length * eSimPrice;
             switch (priceType) {
-                case 'Defaul': setVal('PriceOfSim', parseCurrency(simPrice)); break;
-                case 'ForAgent': setVal('PriceOfSim', parseCurrency(agentSIMPrice)); break;
-                case 'ForCollaborators': setVal('PriceOfSim', parseCurrency(collaboratorsSIMPrice)); break;
+                case 'Defaul': setVal('PriceOfSim', simPrice + eSimTotal); break;
+                case 'ForAgent': setVal('PriceOfSim', agentSIMPrice + eSimTotal); break;
+                case 'ForCollaborators': setVal('PriceOfSim', collaboratorsSIMPrice + eSimTotal); break;
             }
             OnChangeDiscount();
             safeFormat();
@@ -389,37 +389,50 @@
 
         function GetDiscountOfUser() {
             Onloading();
+            const requestVersion = ++discountRequestVersion;
             const customer = $('#UserBuyId').val();
             const price = parseCurrency(qs('PriceOfSim')?.value);
             const req = { agentId: customer, price };
             ajaxPost('@Url.Action("GetDiscountOfUser", "SIMOrder")', req)
-                .done(data => { OnloadingSuccess(); setVal('Discount', data.discount); OnChangeDiscount(); safeFormat(); })
+                .done(data => {
+                    OnloadingSuccess();
+                    if (requestVersion !== discountRequestVersion) return;
+                    setVal('Discount', data.discount);
+                    OnChangeDiscount();
+                    if (qs('PaymentType')?.value === 'Installment') OnChangeInstallmentPeriod();
+                    safeFormat();
+                })
                 .fail(xhr => { OnloadingSuccess(); console.log(xhr); });
         }
 
+        function SyncAllESimCheckbox() {
+            const boxes = $('#simInfoTbl tbody .esim-checkbox');
+            const checkedCount = boxes.filter(':checked').length;
+            const selectAll = qs('esimSelectAll');
+            selectAll.checked = boxes.length > 0 && checkedCount === boxes.length;
+            selectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+        }
+
+        function RecalculateESimPrice() {
+            OnChangeTypePrice();
+            if (qs('PaymentType')?.value === 'Installment') OnChangeInstallmentPeriod();
+            GetDiscountOfUser();
+        }
+
+        function OnClickAllESim() {
+            const isChecked = qs('esimSelectAll').checked;
+            $('#simInfoTbl tbody .esim-checkbox').each(function () {
+                this.checked = isChecked;
+                setVal('usingEsim_' + this.id.slice(4), isChecked);
+            });
+            SyncAllESimCheckbox();
+            RecalculateESimPrice();
+        }
+
         function OnClickESim(checkboxEl, id) {
-            // checkboxEl is the actual element (preferred). Fall back to getElementById if needed.
-            if (!checkboxEl) {
-                checkboxEl = document.getElementById('esim' + id);
-                if (!checkboxEl) {
-                    console.warn('esim checkbox not found for id', id);
-                    return;
-                }
-            }
-
-            const isChecked = !!checkboxEl.checked;
-            console.log(`esim${id} checked:`, isChecked);
-            setVal('usingEsim_' + id, isChecked);
-
-            // Example: adjust total if eSIM adds a surcharge (adjust to your logic)
-            const surcharge = eSimPrice;
-            const current = parseCurrency(qs('PriceOfSim')?.value);
-            const newVal = isChecked ? current + surcharge : Math.max(0, current - surcharge);
-            setVal('PriceOfSim', newVal);
-
-            // Recompute dependent values
-            OnChangeDiscount();
-            safeFormat();
+            setVal('usingEsim_' + id, checkboxEl.checked);
+            SyncAllESimCheckbox();
+            RecalculateESimPrice();
         }
 
         // Expose globals used by server-rendered inline attributes or other scripts

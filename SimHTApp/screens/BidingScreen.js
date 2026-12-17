@@ -9,7 +9,6 @@ import {
   Image,
   StatusBar,
   Text,
-  ToastAndroid,
   Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -27,6 +26,7 @@ import {
 } from "react-native-responsive-dimensions";
 import { AutionContext } from "../context/AutionContext";
 import Config from "../constants/Config";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const BidingScreen = ({ navigation, route }) => {
   useFocusEffect(
@@ -459,11 +459,7 @@ const BidingScreen = ({ navigation, route }) => {
                 if (value != "") {
                   HandleWaitOrder();
                 } else {
-                  ToastAndroid.showWithGravity(
-                    `Vui lòng nhập giá!`,
-                    ToastAndroid.SHORT,
-                    ToastAndroid.BOTTOM,
-                  );
+                  showAppMessage(`Vui lòng nhập giá!`);
                 }
               }}
             >

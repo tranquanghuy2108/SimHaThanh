@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useCallback } from "react";
+import React, { useContext, useEffect, useCallback, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { argonTheme } from "../constants";
 
@@ -11,6 +11,7 @@ import {
 import Ionicons from "react-native-vector-icons/Ionicons";
 import {
   TouchableOpacity,
+  ActivityIndicator,
   Text,
   Image,
   View,
@@ -18,11 +19,13 @@ import {
   SafeAreaView,
   StatusBar,
   ScrollView,
-  Alert,
 } from "react-native";
 import { AppConst } from "../constants/AppConst";
 import { AuthContext } from "../context/AuthContext";
 import { SearchContext } from "../context/SearchContext";
+import { SendBirdContext } from "../context/SendbirdContext";
+import { resetToGuestHome } from "../navigation/navigationRef";
+import { showAppAlert } from "../utils/showAppMessage";
 
 const ConvertCurrency = (numberString) => {
   const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
@@ -36,6 +39,8 @@ const AccountScreen = (props) => {
   const { logout, userInfos, DeleteAccount, GetUserInfo, userInfoData } =
     useContext(AuthContext);
   const { simUserInfo, GetSimOfUserInfo } = useContext(SearchContext);
+  const { DisconnectChatReceiver } = useContext(SendBirdContext);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -55,27 +60,71 @@ const AccountScreen = (props) => {
       <TouchableOpacity
         className="rounded-full bg-white justify-center items-center mx-1"
         style={{ width: 40, height: 40 }}
+        disabled={isDeletingAccount}
+        accessibilityLabel="Xóa tài khoản"
         onPress={() => {
-          Alert.alert(
-            "Thông báo",
-            "Bạn có chắc chắn muốn xóa tài khoản!",
+          showAppAlert(
+            "Xóa tài khoản?",
+            "Thao tác này sẽ xóa tài khoản và dữ liệu liên quan. Bạn có chắc chắn muốn tiếp tục?",
             [
-              { text: "Đồng ý", onPress: () => DeleteAccount() },
+              { text: "Hủy", style: "cancel" },
               {
-                text: "Hủy",
-                onPress: () => console.log("Đã hủy"),
-                style: "cancel",
+                text: "Xóa tài khoản",
+                style: "destructive",
+                onPress: async () => {
+                  setIsDeletingAccount(true);
+                  let result;
+                  try {
+                    result = await DeleteAccount();
+                  } catch (error) {
+                    result = {
+                      success: false,
+                      message: "Không thể kết nối đến máy chủ. Kiểm tra mạng và thử lại.",
+                    };
+                  } finally {
+                    setIsDeletingAccount(false);
+                  }
+
+                  if (!result.success) {
+                    showAppAlert("Không thể xóa tài khoản", result.message);
+                    return;
+                  }
+
+                  showAppAlert(
+                    "Đã xóa tài khoản",
+                    result.message,
+                    [
+                      {
+                        text: "Đóng",
+                        onPress: async () => {
+                          try {
+                            await DisconnectChatReceiver();
+                          } catch (error) {
+                            // Account deletion already succeeded; finish local logout even if chat disconnect fails.
+                          }
+                          await logout();
+                          resetToGuestHome();
+                        },
+                      },
+                    ],
+                    { cancelable: false },
+                  );
+                },
               },
             ],
             { cancelable: false },
           );
         }}
       >
-        <Ionicons
-          name="trash-outline"
-          size={20}
-          color={argonTheme.COLORS.ERROR}
-        />
+        {isDeletingAccount ? (
+          <ActivityIndicator size="small" color={argonTheme.COLORS.ERROR} />
+        ) : (
+          <Ionicons
+            name="trash-outline"
+            size={20}
+            color={argonTheme.COLORS.ERROR}
+          />
+        )}
       </TouchableOpacity>
     );
   };

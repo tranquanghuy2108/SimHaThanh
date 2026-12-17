@@ -22,6 +22,7 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("dinh-gia-sim")]
+        [ProducesResponseType(typeof(double), 200)]
         public double DinhGiaSim(string simNumber)
         {
             simNumber = simNumber.Replace(".", "");
@@ -38,6 +39,7 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("tim-sim-phong-thuy")]
+        [ProducesResponseType(typeof(TimSimPhongThuyResponseModel), 200)]
         public TimSimPhongThuyResponseModel TimSimPhongThuy(TimSimPhongThuyRequestModel request)
         {
             TimSimPhongThuyResponseModel result = new();
@@ -65,6 +67,7 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("xem-diem-sim")]
+        [ProducesResponseType(typeof(XemDiemSimrResponseModel), 200)]
         public XemDiemSimrResponseModel XemDiemSim(XemDiemSimRequestModel request)
         {
             XemDiemSimrResponseModel diemSim = new();

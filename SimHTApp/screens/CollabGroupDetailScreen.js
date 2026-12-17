@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   FlatList,
-  ToastAndroid,
   StatusBar,
   Alert,
 } from "react-native";
@@ -20,6 +19,7 @@ import {
 } from "react-native-responsive-dimensions";
 import { AppConst } from "../constants/AppConst";
 import { AuthContext } from "../context/AuthContext";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const ConvertCurrency = (numberString) => {
   const formattedNumber = parseInt(numberString, 10).toLocaleString();
@@ -54,18 +54,10 @@ const CollabGroupDetailScreen = ({ navigation, route }) => {
     try {
       await Clipboard.setString(item.code);
       console.log("Sao chép mã thành công!");
-      ToastAndroid.showWithGravity(
-        "Sao chép thành công!",
-        ToastAndroid.LONG,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage("Sao chép thành công!", { duration: "long" });
     } catch (error) {
       console.log("Lỗi khi sao chép mã:", error);
-      ToastAndroid.showWithGravity(
-        "Sao chép thất bại!",
-        ToastAndroid.LONG,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage("Sao chép thất bại!", { duration: "long" });
     }
   };
   const MememberGroupRow = ({ item }) => {

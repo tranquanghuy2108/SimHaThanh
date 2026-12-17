@@ -20,21 +20,29 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("get-ki-quy")]
-        public List<CashBookModel> GetCashBookByType([FromBody] GetCashBookOnApp request)
+        [ProducesResponseType(typeof(List<CashBookModel>), 200)]
+        public IActionResult GetCashBookByType([FromBody] GetCashBookOnApp request)
         {
-            return _cashBookRepository.GetCashBookByType(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserId = userId;
+            return Ok(_cashBookRepository.GetCashBookByType(request));
         }
 
         [HttpPost("ki-quy")]
-        public ResponseDataModel<string> CreateCashBook([FromBody] CashBookModel model)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult CreateCashBook([FromBody] CashBookModel model)
         {
-            return _cashBookRepository.CreateCashBook(model, model.UserId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            model.UserId = userId;
+            return Ok(_cashBookRepository.CreateCashBook(model, userId));
         }
 
         [HttpPost("tien-trong-quy")]
-        public double GetMoneyInCash([FromBody] Guid userId)
+        [ProducesResponseType(typeof(double), 200)]
+        public IActionResult GetMoneyInCash([FromBody] Guid userId)
         {
-            return _cashBookRepository.GetMoneyInCash(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId)) return Unauthorized();
+            return Ok(_cashBookRepository.GetMoneyInCash(currentUserId));
         }
     }
 }

@@ -11,6 +11,7 @@ using EFCoreMySQL.DataContext;
 using EFCoreMySQL.EntityModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
 using Models.Requests;
 using Models.Responses;
 using Models.ViewModels;
@@ -102,86 +103,83 @@ namespace Repositories.Implement
             GetMateriaSeriaPagingRequest request
         )
         {
-            var materialSerias = _context.MaterialSerias.ToList();
-            var dataPaging = new List<MaterialSeria>();
-            var keyword = request.keyword.Trim();
+            var materialSerias = _context.MaterialSerias.AsNoTracking().AsQueryable();
+            var keyword = request.keyword?.Trim() ?? "";
             if (keyword.StartsWith("84"))
                 keyword = keyword.Substring(2);
-            if (!string.IsNullOrEmpty(request.keyword))
+            if (!string.IsNullOrEmpty(keyword))
             {
                 if (keyword.StartsWith("PNK"))
                 {
-                    var grnInfo = _context.GoodsReceivedNotes.FirstOrDefault(x =>
-                        x.Code == keyword
-                    );
-                    if (grnInfo != null)
-                    {
-                        materialSerias = materialSerias
-                            .Where(x => x.GoodsReceivedNoteId == grnInfo.Id)
-                            .ToList();
-                    }
-                    else
-                    {
-                        materialSerias = new();
-                    }
+                    var grnId = _context.GoodsReceivedNotes
+                        .Where(x => x.Code == keyword)
+                        .Select(x => (int?)x.Id)
+                        .FirstOrDefault();
+                    materialSerias = materialSerias.Where(x => x.GoodsReceivedNoteId == grnId);
                 }
                 else if (keyword.StartsWith("PXK"))
                 {
-                    var gdnInfo = _context.GoodsDeliveryNotes.FirstOrDefault(x =>
-                        x.Code == keyword
-                    );
-                    if (gdnInfo != null)
-                    {
-                        materialSerias = materialSerias
-                            .Where(x => x.GoodsDeliveryNoteId == gdnInfo.Id)
-                            .ToList();
-                    }
-                    else
-                    {
-                        materialSerias = new();
-                    }
+                    var gdnId = _context.GoodsDeliveryNotes
+                        .Where(x => x.Code == keyword)
+                        .Select(x => (int?)x.Id)
+                        .FirstOrDefault();
+                    materialSerias = materialSerias.Where(x => x.GoodsDeliveryNoteId == gdnId);
                 }
                 else
                 {
-                    materialSerias = materialSerias
-                        .Where(x =>
-                            (x.Number?.Contains(keyword) ?? false)
-                            || (x.Seria?.Contains(keyword) ?? false)
-                        )
-                        .ToList();
+                    materialSerias = materialSerias.Where(x =>
+                        (x.Number != null && x.Number.Contains(keyword))
+                        || (x.Seria != null && x.Seria.Contains(keyword))
+                    );
                 }
             }
 
             if (!string.IsNullOrEmpty(request.MateriaSeriaIds))
             {
-                var msids = request.MateriaSeriaIds.Split(',').Select(id => int.Parse(id)).ToList();
-                materialSerias = materialSerias.Where(x => msids.Contains(x.MaterialId)).ToList();
+                var msids = request.MateriaSeriaIds.Split(',').Select(int.Parse).ToArray();
+                materialSerias = materialSerias.Where(x => msids.Contains(x.MaterialId));
             }
 
             if (request.HadSelled == "1")
-                materialSerias = materialSerias.Where(x => !x.HadSelled).ToList();
+                materialSerias = materialSerias.Where(x => !x.HadSelled);
             if (request.HadSelled == "2")
-                materialSerias = materialSerias.Where(x => x.HadSelled).ToList();
+                materialSerias = materialSerias.Where(x => x.HadSelled);
 
-            if (request.isPaged)
-                dataPaging = materialSerias
-                    .Skip((request.pageIndex - 1) * request.pageSize)
-                    .Take(request.pageSize)
-                    .ToList();
-            else
-                dataPaging = materialSerias;
+            var totalRecords = materialSerias.Count();
+            var pageQuery = materialSerias.OrderBy(x => x.Id);
+            var dataPaging = request.isPaged
+                ? pageQuery.Skip((request.pageIndex - 1) * request.pageSize).Take(request.pageSize).ToList()
+                : pageQuery.ToList();
 
             var data = new List<MaterialSeriaViewModel>();
-            var grn = _context.GoodsReceivedNotes.ToList();
-            var gdn = _context.GoodsDeliveryNotes.ToList();
+            var grnIds = dataPaging.Select(x => x.GoodsReceivedNoteId).Where(x => x != 0).Distinct().ToArray();
+            var gdnIds = dataPaging.Select(x => x.GoodsDeliveryNoteId).Where(x => x != 0).Distinct().ToArray();
+            var grn = _context.GoodsReceivedNotes.AsNoTracking()
+                .Where(x => grnIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Code, x.CreateTime, x.SupplierName })
+                .ToDictionary(x => x.Id);
+            var gdn = _context.GoodsDeliveryNotes.AsNoTracking()
+                .Where(x => gdnIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Code, x.CreateTime, x.CustomerName })
+                .ToDictionary(x => x.Id);
             foreach (var item in dataPaging)
             {
                 var gdnCode = "";
-                if (item.GoodsDeliveryNoteId != 0)
-                    gdnCode = gdn.FirstOrDefault(x => x.Id == item.GoodsDeliveryNoteId)?.Code;
+                var date = "";
+                var customerName = "";
+                if (gdn.TryGetValue(item.GoodsDeliveryNoteId, out var gdnItem))
+                {
+                    gdnCode = gdnItem.Code;
+                    date = gdnItem.CreateTime.ToString("dd-MM-yyyy");
+                    customerName = gdnItem.CustomerName;
+                }
                 var grnCode = "";
-                if (item.GoodsReceivedNoteId != 0)
-                    grnCode = grn.FirstOrDefault(x => x.Id == item.GoodsReceivedNoteId)?.Code;
+                if (grn.TryGetValue(item.GoodsReceivedNoteId, out var grnItem))
+                {
+                    grnCode = grnItem.Code;
+                    date = grnItem.CreateTime.ToString("dd-MM-yyyy");
+                    customerName = grnItem.SupplierName;
+                }
                 data.Add(
                     new MaterialSeriaViewModel()
                     {
@@ -200,6 +198,8 @@ namespace Repositories.Implement
                         Price = item.Price,
                         Description = item.Description,
                         HadSelled = item.HadSelled,
+                        Date = date,
+                        CustomerName = customerName ?? "",
                     }
                 );
             }
@@ -212,7 +212,7 @@ namespace Repositories.Implement
                         pageIndex = request.pageIndex,
                         pageSize = request.pageSize,
                     },
-                    materialSerias.Count()
+                    totalRecords
                 ),
                 Data = data,
             };
@@ -1730,16 +1730,26 @@ namespace Repositories.Implement
         {
             try
             {
-                List<string> goodsReceivedNoteIdLst = goodsReceivedNoteIds.Split(",").ToList();
+                if (status != ApprovedStatus.Approved && status != ApprovedStatus.Reject)
+                    return new ResponseDataModel<string>()
+                    {
+                        Code = "0",
+                        Message = "Trạng thái duyệt không hợp lệ.",
+                    };
+
+                var goodsReceivedNoteIdLst = NumericIdList.Parse(goodsReceivedNoteIds);
                 var dataAppr = _context
-                    .GoodsReceivedNotes.Where(x => goodsReceivedNoteIdLst.Contains(x.Id.ToString()))
+                    .GoodsReceivedNotes.Where(x =>
+                        goodsReceivedNoteIdLst.Contains(x.Id)
+                        && x.approvedStatus == ApprovedStatus.Waiting
+                    )
                     .ToList();
-                if (dataAppr == null || dataAppr.Count == 0)
+                if (dataAppr.Count == 0)
                 {
                     return new ResponseDataModel<string>()
                     {
                         Code = "0",
-                        Message = "Công nợ không tồn tại hoặc đã được duyệt.",
+                        Message = "Phiếu nhập kho không tồn tại hoặc đã được xử lý.",
                     };
                 }
                 foreach (var data in dataAppr)
@@ -1843,7 +1853,7 @@ namespace Repositories.Implement
                         "PNK có ID: "
                         + goodsReceivedNoteIds
                         + " status "
-                        + Enum.GetName(typeof(ApprovedStatus), dataAppr[0].approvedStatus),
+                        + ApprovedStatus.Waiting,
                 };
                 _logAction.InsertLogAction(logAction);
 
@@ -2856,16 +2866,26 @@ namespace Repositories.Implement
         {
             try
             {
-                List<string> GoodsDeliveryNoteIdLst = GoodsDeliveryNoteIds.Split(",").ToList();
+                if (status != ApprovedStatus.Approved && status != ApprovedStatus.Reject)
+                    return new ResponseDataModel<string>()
+                    {
+                        Code = "0",
+                        Message = "Trạng thái duyệt không hợp lệ.",
+                    };
+
+                var GoodsDeliveryNoteIdLst = NumericIdList.Parse(GoodsDeliveryNoteIds);
                 var dataAppr = _context
-                    .GoodsDeliveryNotes.Where(x => GoodsDeliveryNoteIdLst.Contains(x.Id.ToString()))
+                    .GoodsDeliveryNotes.Where(x =>
+                        GoodsDeliveryNoteIdLst.Contains(x.Id)
+                        && x.approvedStatus == ApprovedStatus.Waiting
+                    )
                     .ToList();
-                if (dataAppr == null || dataAppr.Count == 0)
+                if (dataAppr.Count == 0)
                 {
                     return new ResponseDataModel<string>()
                     {
                         Code = "0",
-                        Message = "Công nợ không tồn tại hoặc đã được duyệt.",
+                        Message = "Phiếu xuất kho không tồn tại hoặc đã được xử lý.",
                     };
                 }
                 foreach (var data in dataAppr)
@@ -2943,7 +2963,7 @@ namespace Repositories.Implement
                         "PXK có ID: "
                         + GoodsDeliveryNoteIds
                         + " status "
-                        + Enum.GetName(typeof(ApprovedStatus), dataAppr[0].approvedStatus),
+                        + ApprovedStatus.Waiting,
                 };
                 _logAction.InsertLogAction(logAction);
 

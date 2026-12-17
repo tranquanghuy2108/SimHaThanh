@@ -1,7 +1,10 @@
 ﻿using Commons.Enums;
+using Commons.Helper;
 using EFCoreMySQL.DataContext;
 using EFCoreMySQL.EntityModels;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Models.Requests;
 using Models.Responses;
 using Models.ViewModels;
@@ -14,42 +17,117 @@ namespace Repositories.Implement
     {
         private readonly SIMCenterDbContext _context;
         private readonly LogActionRepository _logAction;
+        private readonly ILogger<SIMOrderRepository> _logger;
 
-        public SIMOrderRepository(SIMCenterDbContext context)
+        public SIMOrderRepository(SIMCenterDbContext context, ILogger<SIMOrderRepository> logger)
         {
             _context = context;
             _logAction = new(context);
+            _logger = logger;
+        }
+
+        public ResponseDataModel<SimOrderPriceCalculationModel> CalculatorSimPrice(
+            List<SimInOrder> sims,
+            Guid? userId
+        )
+        {
+            if (sims == null || sims.Count == 0 || sims.Any(x => x.simId <= 0))
+                return new() { Code = "0", Message = "Danh sách SIM không hợp lệ." };
+
+            var simIds = sims.Select(x => x.simId).Distinct().ToArray();
+            if (simIds.Length != sims.Count)
+                return new() { Code = "0", Message = "Danh sách SIM bị trùng." };
+
+            var prices = _context.SIMDetails.AsNoTracking()
+                .Where(x => simIds.Contains(x.Id) && !x.IsDelete)
+                .Select(x => new { x.Id, x.SIMPrice })
+                .ToDictionary(x => x.Id, x => x.SIMPrice);
+            if (prices.Count != simIds.Length || prices.Values.Any(x => x < 0 || double.IsNaN(x) || double.IsInfinity(x)))
+                return new() { Code = "0", Message = "SIM không tồn tại hoặc giá không hợp lệ." };
+
+            var pricedSims = sims.Select(x => new SimInOrder
+            {
+                simId = x.simId,
+                usingEsim = x.usingEsim,
+                simPrice = prices[x.simId],
+            }).ToList();
+            var priceOfSim = pricedSims.Sum(x => x.simPrice);
+            var eSimUnitFee = _context.SystemConfigs.AsNoTracking()
+                .Select(x => (int?)x.eSim_SimPrice)
+                .FirstOrDefault();
+            if (pricedSims.Any(x => x.usingEsim == true) && !eSimUnitFee.HasValue)
+                return new() { Code = "0", Message = "Chưa cấu hình phí eSIM." };
+            if (eSimUnitFee < 0)
+                return new() { Code = "0", Message = "Phí eSIM không hợp lệ." };
+
+            var discount = 0;
+            if (userId.HasValue && userId.Value != Guid.Empty)
+            {
+                // Use the buyer's collaborator group, as in GetDiscountOfUser.
+                var groupId = _context.CollaboratorsGroupUsers.AsNoTracking()
+                    .Where(x => x.UserId == userId.Value)
+                    .Select(x => (int?)x.CollaboratorsGroupId)
+                    .FirstOrDefault();
+                if (groupId.HasValue)
+                    discount = _context.Discounts.AsNoTracking()
+                        .Where(x => x.CollaboratorsGroupId == groupId.Value
+                            && x.PriceFrom <= priceOfSim && x.PriceTo >= priceOfSim)
+                        .Select(x => (int?)x.DiscountPer)
+                        .FirstOrDefault() ?? 0;
+            }
+            discount = Math.Clamp(discount, 0, 100);
+            var discountAmount = priceOfSim * discount / 100;
+            var eSimFee = pricedSims.Count(x => x.usingEsim == true) * (double)(eSimUnitFee ?? 0);
+            if (!double.IsFinite(priceOfSim - discountAmount + eSimFee))
+                return new() { Code = "0", Message = "Tổng tiền không hợp lệ." };
+            var data = new SimOrderPriceCalculationModel
+            {
+                SimInOrders = pricedSims,
+                PriceOfSim = priceOfSim,
+                Discount = discount,
+                DiscountAmount = discountAmount,
+                ESimFee = eSimFee,
+                PriceOrder = priceOfSim - discountAmount + eSimFee,
+            };
+            return new() { Code = "1", Data = data };
         }
 
         public ResponseDataModel<int> CreateSIMOrder(SIMOrderModel request)
         {
             try
             {
-                if (request.simInOrders.Count > 0)
+                if (request.simInOrders?.Count > 0)
                 {
-                    var simHadOrderIds = _context
-                        .SIMWithOrders.Where(x => request.simInOrders.Equals(x.SimId))
-                        .Select(x => x.OrderId)
-                        .ToList();
-                    if (simHadOrderIds.Count > 0)
+                    // Serialize the availability check and inserts for the same SIM IDs.
+                    using var transaction = _context.Database.BeginTransaction(System.Data.IsolationLevel.Serializable);
+                    var buyerId = request.UserBuyId == new Guid("08dc44ac-5797-4335-8ea0-3a97bd9a08e5")
+                        ? (Guid?)null : request.UserBuyId;
+                    var calculation = CalculatorSimPrice(request.simInOrders, buyerId);
+                    if (calculation.Code != "1" || calculation.Data == null)
+                        return new() { Code = "0", Message = calculation.Message };
+                    request.simInOrders = calculation.Data.SimInOrders;
+                    request.PriceOfSim = calculation.Data.PriceOfSim;
+                    request.Discount = calculation.Data.Discount;
+                    request.PriceOrder = calculation.Data.PriceOrder;
+                    var simIds = request.simInOrders.Select(x => x.simId).Distinct().ToArray();
+                    var now = DateTime.Now;
+                    var hasReservedSim = (
+                        from link in _context.SIMWithOrders
+                        join order in _context.SIMOrders on link.OrderId equals order.Id
+                        where simIds.Contains(link.SimId)
+                            && (order.Status == StatusOrder.WaitingApproved
+                                || order.Status == StatusOrder.Approved
+                                || order.Status == StatusOrder.Success
+                                || (order.Status == StatusOrder.Order && order.TimeUnlock > now))
+                        select link.SimId
+                    ).Any();
+                    if (hasReservedSim)
                     {
-                        var dataChecking = _context
-                            .SIMOrders.Where(x =>
-                                simHadOrderIds.Contains(x.Id)
-                                && x.Status != StatusOrder.Approved
-                                && x.Status != StatusOrder.Cancel
-                                && x.Status != StatusOrder.Success
-                                && (x.Status == StatusOrder.Order && x.TimeUnlock > DateTime.Now)
-                            )
-                            .FirstOrDefault();
-                        if (dataChecking != null)
+                        return new ResponseDataModel<int>()
                         {
-                            return new ResponseDataModel<int>()
-                            {
-                                Code = "0",
-                                Message = "SIM đã có người đặt",
-                            };
-                        }
+                            Code = "0",
+                            Message = "SIM đã có người đặt",
+                        };
                     }
                     var userBuy = _context.Users.FirstOrDefault(x => x.Id == request.UserBuyId);
                     //Create SIMOrder
@@ -120,6 +198,7 @@ namespace Repositories.Implement
                         OldData = "",
                     };
                     _logAction.InsertLogAction(logAction);
+                    transaction.Commit();
                     if (result > 0)
                     {
                         return new ResponseDataModel<int>()
@@ -150,6 +229,7 @@ namespace Repositories.Implement
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Failed to create SIM order for buyer {BuyerId}", request.UserBuyId);
                 return new ResponseDataModel<int>()
                 {
                     Code = "-1",
@@ -579,10 +659,11 @@ namespace Repositories.Implement
         {
             try
             {
+                var ids = NumericIdList.Parse(orderIds);
                 var dataEntity = _context.SIMOrders.Where(x =>
-                    orderIds.Contains(x.Id.ToString()) && x.Status == StatusOrder.Order
-                );
-                if (dataEntity == null || dataEntity.Count() == 0)
+                    ids.Contains(x.Id) && x.Status == StatusOrder.Order
+                ).ToList();
+                if (dataEntity.Count == 0)
                 {
                     return new ResponseDataModel<string>()
                     {
@@ -628,11 +709,12 @@ namespace Repositories.Implement
                     CreateBy = updateUser,
                     CreateTime = DateTime.Now,
                     IpAddressUser = null,
-                    NewData = orderIds + Enum.GetName(typeof(StatusOrder), status),
-                    OldData = orderIds + Enum.GetName(typeof(StatusOrder), StatusOrder.Order),
+                    NewData = string.Join(", ", dataEntity.Select(x => $"{x.Id}: {x.Status}")),
+                    OldData = string.Join(", ", dataEntity.Select(x => $"{x.Id}: {StatusOrder.Order}")),
                 };
                 if (result > 0)
                 {
+                    _logAction.InsertLogAction(logAction);
                     return new ResponseDataModel<string>()
                     {
                         Code = "1",
@@ -658,10 +740,25 @@ namespace Repositories.Implement
             }
         }
 
+        public ResponseDataModel<string> CancelOrderForUser(int orderId, Guid userId)
+        {
+            var now = DateTime.Now;
+            var updated = _context.SIMOrders
+                .Where(x => x.Id == orderId && x.UserBuyId == userId && x.Status == StatusOrder.Order)
+                .ExecuteUpdate(setters => setters
+                    .SetProperty(x => x.Status, StatusOrder.Cancel)
+                    .SetProperty(x => x.UpdateBy, userId)
+                    .SetProperty(x => x.UpdateTime, now));
+
+            return updated == 1
+                ? new ResponseDataModel<string> { Code = "1", Message = "Cập nhật thành công." }
+                : new ResponseDataModel<string> { Code = "0", Message = "Đơn hàng không tồn tại hoặc không được phép huỷ." };
+        }
+
         public ResponseDataViewModel<SIMOrderViewAPIModel> GetSIMOrderApp(Guid userId)
         {
             UpdateOrderOverTime();
-            var query = _context.SIMOrders.Where(x => x.CreateBy == userId).ToList();
+            var query = _context.SIMOrders.Where(x => x.UserBuyId == userId).ToList();
             var user = _context.Users.FirstOrDefault(x => x.Id == userId);
             var dataPaging = query.ToList();
             var data = new List<SIMOrderViewAPIModel>();
@@ -818,15 +915,15 @@ namespace Repositories.Implement
         public DataDiscountOfDebt GetOrderInfoInDebt(string orderIds)
         {
             DataDiscountOfDebt orderInfoInDebts = new();
-            var orderIdsArr = orderIds.Split(',');
+            var orderIdsArr = NumericIdList.Parse(orderIds);
             if (orderIdsArr.Length > 0)
             {
                 var agentId = _context
-                    .SIMOrders.FirstOrDefault(x => orderIdsArr.Contains(x.Id.ToString()))
+                    .SIMOrders.FirstOrDefault(x => orderIdsArr.Contains(x.Id))
                     .UserBuyId;
-                var orders = _context.SIMOrders.Where(x => orderIdsArr.Contains(x.Id.ToString()));
+                var orders = _context.SIMOrders.Where(x => orderIdsArr.Contains(x.Id));
                 var simIds = _context
-                    .SIMWithOrders.Where(x => orderIdsArr.Contains(x.OrderId.ToString()))
+                    .SIMWithOrders.Where(x => orderIdsArr.Contains(x.OrderId))
                     .Select(x => x.SimId)
                     .ToList();
                 var sims = _context.SIMDetails.Where(x => simIds.Contains(x.Id)).ToList();

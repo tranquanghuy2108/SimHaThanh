@@ -2,6 +2,7 @@
 using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Text;
+using System.Security.Cryptography;
 using EFCoreMySQL.DataContext;
 using EFCoreMySQL.EntityModels;
 using Microsoft.AspNetCore.Identity;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Models.Requests;
 using Models.Responses;
@@ -22,9 +24,168 @@ namespace Repositories.Implement
 {
     public class AccountRepository : IAccountRepository
     {
+        private static readonly TimeSpan AccessTokenLifetime = TimeSpan.FromMinutes(15);
+        private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(14);
+
+        private static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        private static string HashSecret(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+        private string IssueAccessToken(AppUser user)
+        {
+            var descriptor = new SecurityTokenDescriptor
+            {
+                Subject = new ClaimsIdentity(new[]
+                {
+                    new Claim("Id", user.Id.ToString()),
+                    new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                    new Claim(JwtRegisteredClaimNames.Sub, user.UserName ?? ""),
+                    new Claim(JwtRegisteredClaimNames.Email, user.Email ?? ""),
+                    new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+                }),
+                Expires = DateTime.UtcNow.Add(AccessTokenLifetime),
+                Issuer = _config["Settings:Issuer"],
+                Audience = _config["Settings:Audience"],
+                SigningCredentials = new SigningCredentials(
+                    new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Settings:Key"]!)),
+                    SecurityAlgorithms.HmacSha512Signature)
+            };
+            var handler = new JwtSecurityTokenHandler();
+            return handler.WriteToken(handler.CreateToken(descriptor));
+        }
+
+        private async Task<string> CreateRefreshToken(AppUser user)
+        {
+            var raw = NewSecret();
+            _context.AuthSessions.Add(new AuthSession
+            {
+                Id = Guid.NewGuid(), UserId = user.Id, TokenHash = HashSecret(raw),
+                ClientType = "API", CreatedUtc = DateTime.UtcNow,
+                ExpiresUtc = DateTime.UtcNow.Add(RefreshTokenLifetime)
+            });
+            await _context.SaveChangesAsync();
+            return raw;
+        }
+
+        public async Task<ResponseDataModel<UserInfoAPIModels>> RefreshApiToken(string refreshToken)
+        {
+            var failure = new ResponseDataModel<UserInfoAPIModels> { Code = "0", Message = "Phiên đăng nhập không hợp lệ." };
+            if (string.IsNullOrWhiteSpace(refreshToken)) return failure;
+            var hash = HashSecret(refreshToken);
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var session = await _context.AuthSessions.Include(x => x.User).FirstOrDefaultAsync(x => x.TokenHash == hash && x.ClientType == "API");
+            if (session == null) return failure;
+            if (session.RevokedUtc != null)
+            {
+                // Token đã dùng lại: thu hồi toàn bộ phiên API của tài khoản.
+                await _context.AuthSessions.Where(x => x.UserId == session.UserId && x.ClientType == "API" && x.RevokedUtc == null)
+                    .ExecuteUpdateAsync(x => x.SetProperty(s => s.RevokedUtc, DateTime.UtcNow));
+                await transaction.CommitAsync();
+                return failure;
+            }
+            if (session.ExpiresUtc <= DateTime.UtcNow || !session.User.IsActive ||
+                (session.User.LockoutEnabled && session.User.LockoutEnd.HasValue &&
+                 session.User.LockoutEnd > DateTimeOffset.UtcNow)) return failure;
+            session.RevokedUtc = DateTime.UtcNow;
+            var next = NewSecret();
+            _context.AuthSessions.Add(new AuthSession
+            {
+                Id = Guid.NewGuid(), UserId = session.UserId, TokenHash = HashSecret(next),
+                ClientType = "API", CreatedUtc = DateTime.UtcNow,
+                ExpiresUtc = DateTime.UtcNow.Add(RefreshTokenLifetime)
+            });
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            var profile = GetUserForApp(session.UserId);
+            profile.Token = IssueAccessToken(session.User);
+            profile.RefreshToken = next;
+            profile.AccessTokenExpiresUtc = DateTime.UtcNow.Add(AccessTokenLifetime);
+            return new ResponseDataModel<UserInfoAPIModels>
+            {
+                Code = "1", Message = "Làm mới phiên thành công.",
+                Data = profile
+            };
+        }
+
+        public async Task<bool> RevokeApiToken(string refreshToken)
+        {
+            if (string.IsNullOrWhiteSpace(refreshToken)) return false;
+            var hash = HashSecret(refreshToken);
+            var session = await _context.AuthSessions.FirstOrDefaultAsync(x => x.TokenHash == hash && x.ClientType == "API" && x.RevokedUtc == null);
+            if (session == null) return false;
+            session.RevokedUtc = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
+        public async Task<(Guid SessionId, string RefreshToken)> CreateCmsSession(Guid userId)
+        {
+            var id = Guid.NewGuid();
+            var refreshToken = NewSecret();
+            _context.AuthSessions.Add(new AuthSession { Id = id, UserId = userId, ClientType = "CMS",
+                TokenHash = HashSecret(refreshToken), CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.Add(RefreshTokenLifetime) });
+            await _context.SaveChangesAsync();
+            return (id, refreshToken);
+        }
+
+        public async Task<(Guid UserId, string UserName, bool IsStaff, string? RefreshToken)?> RefreshCmsSession(Guid sessionId, string refreshToken)
+        {
+            if (sessionId == Guid.Empty || string.IsNullOrWhiteSpace(refreshToken)) return null;
+
+            var now = DateTime.UtcNow;
+            var hash = HashSecret(refreshToken);
+            var session = await _context.AuthSessions.AsNoTracking().Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.Id == sessionId && x.ClientType == "CMS");
+            if (session == null || session.RevokedUtc != null || session.ExpiresUtc <= now ||
+                !session.User.IsActive ||
+                (session.User.LockoutEnabled && session.User.LockoutEnd > DateTimeOffset.UtcNow)) return null;
+
+            if (session.PreviousTokenHash == hash && session.PreviousTokenExpiresUtc > now)
+                return (session.UserId, session.User.UserName ?? "", session.User.IsStaff, null);
+            if (session.TokenHash != hash) return null;
+
+            var nextToken = NewSecret();
+            var nextHash = HashSecret(nextToken);
+            // Compare-and-swap: chỉ một request đồng thời được dùng token cũ.
+            var updated = await _context.AuthSessions
+                .Where(x => x.Id == sessionId && x.ClientType == "CMS" && x.TokenHash == hash &&
+                    x.RevokedUtc == null && x.ExpiresUtc > now)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.TokenHash, nextHash)
+                    .SetProperty(x => x.PreviousTokenHash, hash)
+                    .SetProperty(x => x.PreviousTokenExpiresUtc, now.AddSeconds(30))
+                    .SetProperty(x => x.ExpiresUtc, now.Add(RefreshTokenLifetime)));
+            if (updated == 1) return (session.UserId, session.User.UserName ?? "", session.User.IsStaff, nextToken);
+
+            // Request khác vừa xoay cùng token: chấp nhận token cũ trong 30 giây.
+            var rotated = await _context.AuthSessions.AsNoTracking().FirstOrDefaultAsync(x =>
+                x.Id == sessionId && x.ClientType == "CMS" && x.PreviousTokenHash == hash &&
+                x.PreviousTokenExpiresUtc > now && x.RevokedUtc == null && x.ExpiresUtc > now);
+            return rotated == null ? null : (session.UserId, session.User.UserName ?? "", session.User.IsStaff, null);
+        }
+
+        public async Task<bool> IsCmsSessionValid(Guid sessionId, Guid userId)
+        {
+            var session = await _context.AuthSessions.AsNoTracking().Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.Id == sessionId && x.UserId == userId && x.ClientType == "CMS");
+            if (session == null || session.RevokedUtc != null || !session.User.IsActive)
+                return false;
+
+            var now = DateTimeOffset.UtcNow;
+            return session.ExpiresUtc > now.UtcDateTime &&
+                (!session.User.LockoutEnabled || session.User.LockoutEnd == null || session.User.LockoutEnd <= now);
+        }
+
+        public async Task RevokeCmsSession(Guid sessionId, string? refreshToken = null)
+        {
+            var hash = refreshToken == null ? null : HashSecret(refreshToken);
+            await _context.AuthSessions.Where(x => x.Id == sessionId && x.ClientType == "CMS" &&
+                    x.RevokedUtc == null && (hash == null || x.TokenHash == hash))
+                .ExecuteUpdateAsync(x => x.SetProperty(s => s.RevokedUtc, DateTime.UtcNow));
+        }
         private readonly UserManager<AppUser> _userManager;
         private readonly SignInManager<AppUser> _signInManager;
         private readonly IConfiguration _config;
+        private readonly Microsoft.Extensions.Logging.ILogger<AccountRepository> _logger;
         private readonly SIMCenterDbContext _context;
         private readonly LogActionRepository _logAction;
 
@@ -32,12 +193,14 @@ namespace Repositories.Implement
             UserManager<AppUser> userManager,
             SignInManager<AppUser> signInManager,
             IConfiguration config,
-            SIMCenterDbContext context
+            SIMCenterDbContext context,
+            Microsoft.Extensions.Logging.ILogger<AccountRepository> logger
         )
         {
             _userManager = userManager;
             _signInManager = signInManager;
             _config = config;
+            _logger = logger;
             _context = context;
             _logAction = new(context);
         }
@@ -61,17 +224,16 @@ namespace Repositories.Implement
                 {
                     user = await _userManager.FindByNameAsync(request.Username);
                 }
-                if (user == null) // || user.IsStaff != isCMS)
+                if (user == null || !user.IsActive) // || user.IsStaff != isCMS)
                 {
                     responseData.Code = "-1";
                     responseData.Message = "Đăng nhập không thành công!";
                     return responseData;
                 }
 
-                var result = await _signInManager.PasswordSignInAsync(
+                var result = await _signInManager.CheckPasswordSignInAsync(
                     user,
                     request.Password,
-                    request.RememberMe,
                     true
                 );
                 if (result.Succeeded)
@@ -90,7 +252,7 @@ namespace Repositories.Implement
                                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
                             }
                         ),
-                        Expires = DateTime.UtcNow.AddHours(720),
+                        Expires = DateTime.UtcNow.Add(AccessTokenLifetime),
                         Issuer = issuer,
                         Audience = audience,
                         SigningCredentials = new SigningCredentials(
@@ -117,11 +279,15 @@ namespace Repositories.Implement
                     userInfo.FullName = user.FullName;
                     userInfo.Email = user.Email;
                     userInfo.Address = user.Address ?? "";
-                    userInfo.PhoneNumber = user.Email;
+                    userInfo.PhoneNumber = user.PhoneNumber;
                     userInfo.Remark = user.Remark;
                     userInfo.Avatar = user.Avatar;
                     userInfo.IsAgent = user.IsAgent;
+                    userInfo.IsStaff = user.IsStaff;
+                    userInfo.IsConsignmentAgent = user.IsConsignmentAgent;
                     userInfo.Token = stringToken;
+                    userInfo.RefreshToken = await CreateRefreshToken(user);
+                    userInfo.AccessTokenExpiresUtc = DateTime.UtcNow.Add(AccessTokenLifetime);
 
                     var roleLst = (
                         from ur in _context.UserRoles
@@ -216,38 +382,13 @@ namespace Repositories.Implement
                     return responseData;
                 }
 
-                var result = await _signInManager.PasswordSignInAsync(
+                var result = await _signInManager.CheckPasswordSignInAsync(
                     user,
                     request.Password,
-                    request.RememberMe,
                     true
                 );
                 if (result.Succeeded)
                 {
-                    var role = await _userManager.GetRolesAsync(user);
-                    var claim = new[]
-                    {
-                        new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                        //new Claim(ClaimTypes.Name, user.UserName.ToString()),
-                        //new Claim(ClaimTypes.Surname, user.FullName),
-                        //new Claim(ClaimTypes.Email, user.Email),
-                        //new Claim(ClaimTypes.MobilePhone, user.PhoneNumber),
-                        new Claim(ClaimTypes.Role, string.Join(";", role)),
-                    };
-
-                    var key = new SymmetricSecurityKey(
-                        Encoding.UTF8.GetBytes(_config["Settings:Key"])
-                    );
-                    var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
-                    var token = new JwtSecurityToken(
-                        _config["Settings:Issuer"],
-                        _config["Settings:Issuer"],
-                        claim,
-                        expires: DateTime.Now.AddDays(1),
-                        signingCredentials: creds
-                    );
-
                     //
                     UserInfoModels userInfo = new();
 
@@ -258,12 +399,13 @@ namespace Repositories.Implement
                     userInfo.FullName = user.FullName;
                     userInfo.Email = user.Email;
                     userInfo.Address = user.Address ?? "";
-                    userInfo.PhoneNumber = user.Email;
+                    userInfo.PhoneNumber = user.PhoneNumber;
                     userInfo.Remark = user.Remark;
                     userInfo.Avatar = user.Avatar;
                     userInfo.IsStaff = user.IsStaff;
                     userInfo.IsAgent = user.IsAgent;
-                    userInfo.Token = new JwtSecurityTokenHandler().WriteToken(token);
+                    userInfo.IsConsignmentAgent = user.IsConsignmentAgent;
+                    userInfo.Token = ""; // CMS xác thực bằng cookie và phiên AuthSessions.
 
                     var roleLst = (
                         from ur in _context.UserRoles
@@ -297,6 +439,7 @@ namespace Repositories.Implement
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "CMS authentication failed");
                 responseData.Code = "-1";
                 responseData.Message = "Có lỗi trong quá trình đăng nhập!";
                 return responseData;
@@ -343,10 +486,14 @@ namespace Repositories.Implement
                 {
                     var hasher = new PasswordHasher<AppUser>();
                     user.PasswordHash = hasher.HashPassword(null, request.new_user_pass);
+                    user.UpdateBy = user.Id;
+                    user.UpdateTime = DateTime.UtcNow;
                     _context.Users.Update(user);
                     var result = _context.SaveChanges();
                     if (result > 0)
                     {
+                        await _context.AuthSessions.Where(x => x.UserId == user.Id && x.RevokedUtc == null)
+                            .ExecuteUpdateAsync(x => x.SetProperty(s => s.RevokedUtc, DateTime.UtcNow));
                         return new ResponseDataModel<string>()
                         {
                             Code = "1",
@@ -435,7 +582,7 @@ namespace Repositories.Implement
         }
 
         //
-        public ResponseDataModel<string> Create(UserCreateRequest request, bool isCMS = true)
+        public ResponseDataModel<string> Create(UserCreateRequest request, Guid createdBy, bool isCMS = true)
         {
             ResponseDataModel<string> result = new ResponseDataModel<string>();
             try
@@ -452,13 +599,14 @@ namespace Repositories.Implement
                     };
                 //Add User
                 var hasher = new PasswordHasher<AppUser>();
+                var createdAt = DateTime.UtcNow;
                 var dataEntity = new AppUser()
                 {
                     Email = request.Email ?? "",
-                    NormalizedEmail = request.Email ?? "",
+                    NormalizedEmail = _userManager.NormalizeEmail(request.Email ?? ""),
                     EmailConfirmed = true,
                     UserName = request.Username,
-                    NormalizedUserName = request.Username,
+                    NormalizedUserName = _userManager.NormalizeName(request.Username),
                     PasswordHash = hasher.HashPassword(null, request.Password),
                     SecurityStamp = string.Empty,
                     FullName = request.FullName,
@@ -471,6 +619,10 @@ namespace Repositories.Implement
                     IsStaff = isCMS,
                     DiscountForSimSellersId = request.DiscountForSimSellersId,
                     IsActive = true,
+                    CreateBy = createdBy,
+                    UpdateBy = createdBy,
+                    CreateTime = createdAt,
+                    UpdateTime = createdAt,
                 };
                 _context.Users.Add(dataEntity);
                 _context.SaveChanges();
@@ -541,13 +693,15 @@ namespace Repositories.Implement
                     };
                 //Add User
                 var hasher = new PasswordHasher<AppUser>();
+                var createdAt = DateTime.UtcNow;
                 var dataEntity = new AppUser()
                 {
+                    Id = Guid.NewGuid(),
                     Email = "",
                     NormalizedEmail = "",
                     EmailConfirmed = true,
                     UserName = request.Username,
-                    NormalizedUserName = request.Username,
+                    NormalizedUserName = _userManager.NormalizeName(request.Username),
                     PasswordHash = hasher.HashPassword(null, request.Password),
                     SecurityStamp = string.Empty,
                     FullName = request.FullName,
@@ -555,34 +709,15 @@ namespace Repositories.Implement
                     IsStaff = false,
                     IsAgent = false,
                     IsActive = true,
+                    CreateTime = createdAt,
+                    UpdateTime = createdAt,
                 };
+                // Đăng ký công khai: người tạo chính là tài khoản vừa đăng ký.
+                dataEntity.CreateBy = dataEntity.Id;
+                dataEntity.UpdateBy = dataEntity.Id;
                 _context.Users.Add(dataEntity);
 
                 _context.SaveChanges();
-                //Add Group
-                if (request.GroupId != 0)
-                {
-                    _context.UserGroups.Add(
-                        new AppUserGroup() { GroupId = request.GroupId, UserId = dataEntity.Id }
-                    );
-
-                    //Add Role
-                    var roleIds = _context
-                        .RoleGroups.Where(x => x.GroupId == request.GroupId)
-                        .Select(x => x.RoleId)
-                        .ToList();
-                    foreach (var roleId in roleIds)
-                    {
-                        var _dataRoleUser = new IdentityUserRole<Guid>()
-                        {
-                            UserId = dataEntity.Id,
-                            RoleId = roleId,
-                        };
-                        _context.UserRoles.Add(_dataRoleUser);
-                    }
-                    _context.SaveChanges();
-                }
-
                 return new ResponseDataModel<string>()
                 {
                     Code = "1",
@@ -604,13 +739,13 @@ namespace Repositories.Implement
             try
             {
                 var _dataEntity = _context.Users.Find(Id);
-                var userName = _dataEntity.UserName;
                 if (_dataEntity == null)
                     return new ResponseDataModel<string>()
                     {
                         Code = "0",
                         Message = "Tài khoản không tồn tại.",
                     };
+                var userName = _dataEntity.UserName;
                 //_dataEntity.IsActive = false;
                 _context.Users.Remove(_dataEntity);
                 var group = _context.UserGroups.FirstOrDefault(x => x.UserId == Id);
@@ -636,6 +771,7 @@ namespace Repositories.Implement
                     NewData = "",
                     OldData = "",
                 };
+                _logAction.InsertLogAction(logAction);
                 return new ResponseDataModel<string>()
                 {
                     Code = "1",
@@ -671,7 +807,6 @@ namespace Repositories.Implement
 
             //Paging
             int totalRecords = query.Count();
-            int totalPages = (int)(totalRecords / request.pageSize) + 1;
             var dataPaging = query
                 .Skip((request.pageIndex - 1) * request.pageSize)
                 .Take(request.pageSize)
@@ -717,13 +852,13 @@ namespace Repositories.Implement
                         pageIndex = request.pageIndex,
                         pageSize = request.pageSize,
                     },
-                    query.Count()
+                    totalRecords
                 ),
                 Data = dataUserView,
             };
         }
 
-        public ResponseDataModel<UserInfoModels> Update(UserEditRequest request, bool IsApp = false)
+        public ResponseDataModel<UserInfoModels> Update(UserEditRequest request, Guid updatedBy, bool IsApp = false)
         {
             try
             {
@@ -737,81 +872,85 @@ namespace Repositories.Implement
 
                 //_dataEntity.UserName = request.Username;
                 dataEntity.FullName = request.FullName ?? "";
-                dataEntity.PhoneNumber = request.PhoneNumber;
-                dataEntity.Website = request.Website;
+                if (!IsApp) dataEntity.PhoneNumber = request.PhoneNumber;
                 dataEntity.Email = request.Email;
+                dataEntity.NormalizedEmail = request.Email == null ? null : _userManager.NormalizeEmail(request.Email);
                 dataEntity.Address = request.Address;
                 dataEntity.Avatar = request.Avatar;
                 dataEntity.Remark = request.Remark;
                 dataEntity.Website = request.Website;
+                dataEntity.UpdateBy = updatedBy;
+                dataEntity.UpdateTime = DateTime.UtcNow;
                 if (!IsApp)
                 {
                     dataEntity.IsAgent = request.IsAgent;
                     dataEntity.IsConsignmentAgent = request.IsConsignmentAgent;
+                    dataEntity.DiscountForSimSellersId = request.DiscountForSimSellersId;
                 }
-                dataEntity.DiscountForSimSellersId = request.DiscountForSimSellersId;
 
-                _context.Users.Update(dataEntity);
                 _context.SaveChanges();
-                var group = _context.UserGroups.FirstOrDefault(x => x.UserId == request.Id);
-                if (request.GroupId != group?.GroupId)
+                if (!IsApp)
                 {
-                    //Remove old role
-                    var roleOld = _context.UserRoles.Where(x => x.UserId == request.Id);
-                    if (roleOld != null)
+                    var group = _context.UserGroups.FirstOrDefault(x => x.UserId == request.Id);
+                    if (request.GroupId != group?.GroupId)
                     {
-                        _context.UserRoles.RemoveRange(roleOld);
-                    }
-                    if (group != null)
-                    {
-                        _context.UserGroups.Remove(group);
-                    }
-                    if (request.GroupId != 0)
-                    {
-                        //Add Group
-                        _context.UserGroups.Add(
-                            new AppUserGroup()
-                            {
-                                GroupId = request.GroupId ?? 0,
-                                UserId = dataEntity.Id,
-                            }
-                        );
-
-                        //Add Role
-                        var roleIds = _context
-                            .RoleGroups.Where(x => x.GroupId == request.GroupId)
-                            .Select(x => x.RoleId)
-                            .ToList();
-                        foreach (var roleId in roleIds)
+                        //Remove old role
+                        var roleOld = _context.UserRoles.Where(x => x.UserId == request.Id);
+                        if (roleOld != null)
                         {
-                            _context.UserRoles.Add(
-                                new IdentityUserRole<Guid>()
+                            _context.UserRoles.RemoveRange(roleOld);
+                        }
+                        if (group != null)
+                        {
+                            _context.UserGroups.Remove(group);
+                        }
+                        if (request.GroupId != 0)
+                        {
+                            //Add Group
+                            _context.UserGroups.Add(
+                                new AppUserGroup()
                                 {
+                                    GroupId = request.GroupId ?? 0,
                                     UserId = dataEntity.Id,
-                                    RoleId = roleId,
                                 }
                             );
-                        }
-                    }
-                    _context.SaveChanges();
-                }
 
-                if (request.AgentGroupId != null && request.AgentGroupId != 0)
-                {
-                    var agentUserData = _context.CollaboratorsGroupUsers.FirstOrDefault(x =>
-                        x.UserId == request.Id
-                    );
-                    if (agentUserData != null)
-                    {
-                        _context.CollaboratorsGroupUsers.Remove(agentUserData);
+                            //Add Role
+                            var roleIds = _context
+                                .RoleGroups.Where(x => x.GroupId == request.GroupId)
+                                .Select(x => x.RoleId)
+                                .ToList();
+                            foreach (var roleId in roleIds)
+                            {
+                                _context.UserRoles.Add(
+                                    new IdentityUserRole<Guid>()
+                                    {
+                                        UserId = dataEntity.Id,
+                                        RoleId = roleId,
+                                    }
+                                );
+                            }
+                        }
+                        _context.SaveChanges();
                     }
-                    CollaboratorsGroupUser agentUser = new()
+
+                    if (request.AgentGroupId != null && request.AgentGroupId != 0)
                     {
-                        UserId = dataEntity.Id,
-                        CollaboratorsGroupId = request.AgentGroupId ?? 0,
-                    };
-                    _context.CollaboratorsGroupUsers.Add(agentUser);
-                    _context.SaveChanges();
+                        var agentUserData = _context.CollaboratorsGroupUsers.FirstOrDefault(x =>
+                            x.UserId == request.Id
+                        );
+                        if (agentUserData != null)
+                        {
+                            _context.CollaboratorsGroupUsers.Remove(agentUserData);
+                        }
+                        CollaboratorsGroupUser agentUser = new()
+                        {
+                            UserId = dataEntity.Id,
+                            CollaboratorsGroupId = request.AgentGroupId ?? 0,
+                        };
+                        _context.CollaboratorsGroupUsers.Add(agentUser);
+                        _context.SaveChanges();
+                    }
                 }
 
                 //
@@ -824,10 +963,16 @@ namespace Repositories.Implement
                 userInfo.FullName = dataEntity.FullName;
                 userInfo.Email = dataEntity.Email;
                 userInfo.Address = dataEntity.Address ?? "";
-                userInfo.PhoneNumber = dataEntity.Email;
-                userInfo.Role = dataEntity.Email;
+                userInfo.PhoneNumber = dataEntity.PhoneNumber;
+                userInfo.Role = string.Join(",", from userRole in _context.UserRoles
+                    join role in _context.Roles on userRole.RoleId equals role.Id
+                    where userRole.UserId == dataEntity.Id
+                    select role.Name);
                 userInfo.Avatar = dataEntity.Avatar;
                 userInfo.Remark = dataEntity.Remark;
+                userInfo.IsStaff = dataEntity.IsStaff;
+                userInfo.IsAgent = dataEntity.IsAgent;
+                userInfo.IsConsignmentAgent = dataEntity.IsConsignmentAgent;
 
                 return new ResponseDataModel<UserInfoModels>()
                 {
@@ -920,10 +1065,12 @@ namespace Repositories.Implement
             result.FullName = dataEntity.FullName;
             result.Email = dataEntity.Email;
             result.Address = dataEntity.Address ?? "";
-            result.PhoneNumber = dataEntity.Email;
+            result.PhoneNumber = dataEntity.PhoneNumber;
             result.Remark = dataEntity.Remark;
             result.Avatar = dataEntity.Avatar;
             result.IsAgent = dataEntity.IsAgent;
+            result.IsStaff = dataEntity.IsStaff;
+            result.IsConsignmentAgent = dataEntity.IsConsignmentAgent;
 
             var roleLst = (
                 from ur in _context.UserRoles
@@ -1012,7 +1159,6 @@ namespace Repositories.Implement
 
             //Paging
             int totalRecords = query.Count();
-            int totalPages = (int)(totalRecords / request.pageSize) + 1;
             var dataPaging = query
                 .Skip((request.pageIndex - 1) * request.pageSize)
                 .Take(request.pageSize)
@@ -1061,7 +1207,7 @@ namespace Repositories.Implement
                         pageIndex = request.pageIndex,
                         pageSize = request.pageSize,
                     },
-                    query.Count()
+                    totalRecords
                 ),
                 Data = dataUserView,
             };
@@ -1096,7 +1242,6 @@ namespace Repositories.Implement
 
             //Paging
             int totalRecords = query.Count();
-            int totalPages = (int)(totalRecords / request.pageSize) + 1;
             var dataPaging = query
                 .Skip((request.pageIndex - 1) * request.pageSize)
                 .Take(request.pageSize)
@@ -1145,7 +1290,7 @@ namespace Repositories.Implement
                         pageIndex = request.pageIndex,
                         pageSize = request.pageSize,
                     },
-                    query.Count()
+                    totalRecords
                 ),
                 Data = dataUserView,
             };
@@ -1179,7 +1324,6 @@ namespace Repositories.Implement
 
             //Paging
             int totalRecords = query.Count();
-            int totalPages = (int)(totalRecords / request.pageSize) + 1;
             var dataPaging = query
                 .Skip((request.pageIndex - 1) * request.pageSize)
                 .Take(request.pageSize)
@@ -1228,7 +1372,7 @@ namespace Repositories.Implement
                         pageIndex = request.pageIndex,
                         pageSize = request.pageSize,
                     },
-                    query.Count()
+                    totalRecords
                 ),
                 Data = dataUserView,
             };
@@ -1344,14 +1488,20 @@ namespace Repositories.Implement
                         Data = "",
                     };
                 var newPassword = Commons.Helper.OtherHelper.GenerateRandomString(10);
+                user.UpdateBy = user.Id;
+                user.UpdateTime = DateTime.UtcNow;
                 var result = await _userManager.ResetPasswordAsync(user, resetToken, newPassword);
                 if (result.Succeeded)
+                {
+                    await _context.AuthSessions.Where(x => x.UserId == user.Id && x.RevokedUtc == null)
+                        .ExecuteUpdateAsync(x => x.SetProperty(s => s.RevokedUtc, DateTime.UtcNow));
                     return new ResponseDataModel<string>
                     {
                         Code = "1",
                         Message = "Reset password thành công.",
                         Data = "newPassword",
                     };
+                }
                 else
                     return new ResponseDataModel<string>
                     {

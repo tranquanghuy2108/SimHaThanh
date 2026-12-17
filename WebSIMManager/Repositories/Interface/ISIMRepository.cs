@@ -9,8 +9,12 @@ namespace Repositories.Interface
     public interface ISIMRepository
     {
         List<SimOnAppModel> GetSIMAPI(SearchSIMRequest request);
+        List<SimOnAppModel> SearchSIMOnApp(SearchSIMRequest request);
+        List<OwnerOfSimViewModel> SearchOwnerOfSim(SearchOwnerOfSimRequest request);
         ResponseDataViewModel<SimOnAppModel> GetSIMDataOnAppAPI(SearchSIMDataOnAppRequest request);
         List<SimOnAppModel> GetSIMOfAgentOnAppAPI(SearchSIMOfAgentOnAppRequest request);
+        List<SimOnAppModel> SearchSimOfAgent(SearchSIMOfAgentOnAppRequest request);
+        List<SimOnAppModel> GetMySims(MySimsRequest request);
         ResponseDataViewModel<SimOfAgentOnCMSModel> GetSIMOfAgentOnCMS(
             SearchSIMOfAgentOnAppRequest request
         );
@@ -71,7 +75,7 @@ namespace Repositories.Interface
         AskSimViewModel GetSimInfoForAskSim(string simNumber);
         AskSimViewModel GetSimInfoByIds(List<int> simIds, int orerId = 0);
         List<int> GetSimIdsRandom(int simNum, int productType);
-        string GetSimIdsWithDataInFile(List<ReadSimCSVModel> dataInFiles, string agentId);
+        string GetSimIdsWithDataInFile(List<ReadSimCSVModel> dataInFiles);
         public ResponseDataModel<string> UpdateSeriaAndFeeOfSim(
             UpdateSeriaAndFeeOfSimModel request
         );

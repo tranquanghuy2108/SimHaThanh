@@ -18,12 +18,12 @@ import {
   Text,
   ScrollView,
   TextInput,
-  ToastAndroid,
 } from "react-native";
 import Config from "../constants/Config";
 import { AuthContext } from "../context/AuthContext";
 import { AppConst } from "../constants/AppConst";
 import { EscrowWalletContext } from "../context/EscrowWalletContext";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const ConvertCurrency = (numberString) => {
   const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
@@ -172,11 +172,7 @@ const EscrowWalletPushScreen = (props) => {
                   } else {
                   }
                 } else {
-                  ToastAndroid.showWithGravity(
-                    "Vui lòng kiểm tra số tiền!",
-                    ToastAndroid.SHORT,
-                    ToastAndroid.BOTTOM,
-                  );
+                  showAppMessage("Vui lòng kiểm tra số tiền!");
                 }
               }}
             >

@@ -253,9 +253,9 @@ namespace Repositories.Implement
         {
             try
             {
-                if (request.Ids.Count > 0)
+                if (request.Ids?.Count > 0)
                 {
-                    var dataEntity = _context.NotificationUsers.Where(x => request.Ids.Contains(x.Id)).ToList(); 
+                    var dataEntity = _context.NotificationUsers.Where(x => x.UserId == request.userId && request.Ids.Contains(x.Id)).ToList();
                     foreach (var item in dataEntity)
                     {
                         item.IsRead = true;

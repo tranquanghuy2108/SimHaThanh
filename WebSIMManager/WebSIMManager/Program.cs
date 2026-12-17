@@ -2,6 +2,7 @@
 using EFCoreMySQL.DataContext;
 using EFCoreMySQL.EntityModels;
 using Interfaces;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -11,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Repositories.Implement;
 using Repositories.Interface;
 using Services;
+using WebSIMManager;
 
 // Ngăn BrowserLink tự inject
 Environment.SetEnvironmentVariable("DOTNET_USE_POLLING_FILE_WATCHER", "1");
@@ -32,6 +34,8 @@ var settings = builder.Configuration.GetSection("Settings").Get<Models.Config.Se
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = null; // Bỏ giới hạn kích thước body request
+    // Cho phép một lần mở /login với cookie cũ đã bị chia nhiều mảnh để xóa chúng.
+    options.Limits.MaxRequestHeadersTotalSize = 128 * 1024;
 });
 
 // Add services to the container.
@@ -55,9 +59,10 @@ services.AddDistributedMemoryCache();
 services.AddSession(options =>
 {
     options.IdleTimeout = TimeSpan.FromHours(2);
+    options.Cookie.Name = "SimHaThanh.CmsSession";
     options.Cookie.IsEssential = true;
-    options.Cookie.SameSite = SameSiteMode.None;
-    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
 });
 
 //Config for data connection
@@ -70,18 +75,48 @@ services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(option =>
     {
+        option.Cookie.Name = "SimHaThanh.CmsAuth";
+        option.Events.OnValidatePrincipal = async context =>
+        {
+            var userIdText = context
+                .Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)
+                ?.Value;
+            var sessionText = context.Principal?.FindFirst("CmsSessionId")?.Value;
+            if (
+                !Guid.TryParse(userIdText, out var userId)
+                || !Guid.TryParse(sessionText, out var sessionId)
+            )
+            {
+                context.RejectPrincipal();
+                return;
+            }
+            var repository =
+                context.HttpContext.RequestServices.GetRequiredService<IAccountRepository>();
+            if (!await repository.IsCmsSessionValid(sessionId, userId))
+                context.RejectPrincipal();
+        };
         option.LoginPath = "/login";
         option.LogoutPath = "/logout";
-        option.Cookie.SameSite = SameSiteMode.None;
-        option.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        option.Cookie.SameSite = SameSiteMode.Lax;
+        option.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         option.Cookie.IsEssential = true;
-        option.SlidingExpiration = true;
+        option.SlidingExpiration = false;
+        option.ExpireTimeSpan = TimeSpan.FromMinutes(30);
     });
 
 services
     .AddIdentity<AppUser, AppRole>()
     .AddEntityFrameworkStores<SIMCenterDbContext>()
     .AddDefaultTokenProviders();
+
+// Identity registers its own cookie defaults. CMS authorizes through the validated session cookie.
+services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+});
+services.AddTransient<IClaimsTransformation, WebSIMManager.CmsRoleClaimsTransformation>();
 
 services.Configure<IdentityOptions>(options =>
 {
@@ -164,6 +199,9 @@ services.AddCors(options =>
 // Handle Application of Game
 var app = builder.Build();
 
+// Restore the public scheme before HTTPS redirection and cookie middleware run.
+app.UseForwardedHeaders();
+
 // Đặt middleware localization
 app.UseRequestLocalization(localizationOptions);
 
@@ -190,18 +228,56 @@ app.UseHttpsRedirection();
 
 // Before any other output generating middleware handlers
 
-app.UseForwardedHeaders(
-    new ForwardedHeadersOptions
-    {
-        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    }
-);
-
 app.UseStaticFiles();
 
 app.UseSession();
 
 app.UseAuthentication();
+
+// Gia hạn cookie đăng nhập khi đã hết 15 phút nhưng refresh token CMS còn hiệu lực.
+app.Use(
+    async (context, next) =>
+    {
+        if (
+            context.User.Identity?.IsAuthenticated != true
+            && !(
+                context.Request.Path.StartsWithSegments("/login")
+                && !HttpMethods.IsGet(context.Request.Method)
+            )
+            && !context.Request.Path.StartsWithSegments("/logout")
+            && CmsRefreshCookie.TryRead(context.Request, out var sessionId, out var refreshToken)
+        )
+        {
+            var repository = context.RequestServices.GetRequiredService<IAccountRepository>();
+            var refreshed = await repository.RefreshCmsSession(sessionId, refreshToken);
+            if (refreshed.HasValue)
+            {
+                var (userId, userName, isStaff, nextToken) = refreshed.Value;
+                var principal = CmsRefreshCookie.CreatePrincipal(
+                    userId,
+                    userName,
+                    sessionId,
+                    isStaff
+                );
+                await context.SignInAsync(
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    principal,
+                    new AuthenticationProperties
+                    {
+                        IsPersistent = true,
+                        ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(15),
+                    }
+                );
+                if (nextToken != null)
+                    CmsRefreshCookie.Write(context, sessionId, nextToken);
+                context.User = await context
+                    .RequestServices.GetRequiredService<IClaimsTransformation>()
+                    .TransformAsync(principal);
+            }
+        }
+        await next();
+    }
+);
 
 app.UseRouting();
 
@@ -219,7 +295,11 @@ app.UseEndpoints(endpoints =>
         "/",
         async context =>
         {
-            context.Response.Redirect("/login");
+            var destination = "/login";
+            if (context.User.Identity?.IsAuthenticated == true)
+                destination =
+                    context.User.FindFirst("CmsIsStaff")?.Value == "false" ? "/AppAgent" : "/admin";
+            context.Response.Redirect(destination);
         }
     );
 });

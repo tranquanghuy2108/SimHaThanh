@@ -27,6 +27,8 @@ import { MySimContext } from "../context/MySimContext";
 import { BottomTabContext } from "../context/BottomTabContext";
 import { SearchContext } from "../context/SearchContext";
 import { EscrowWalletContext } from "../context/EscrowWalletContext";
+import { SendBirdContext } from "../context/SendbirdContext";
+import { resetToGuestHome } from "../navigation/navigationRef";
 
 const ConvertCurrency = (numberString) => {
   const numericValue = Number(numberString);
@@ -48,6 +50,7 @@ const ProfileOverViewScreen = ({ navigation }) => {
   const { search } = useContext(MySimContext);
   const { moneyEscrowData } = useContext(EscrowWalletContext);
   const { simUserInfo, GetSimOfUserInfo } = useContext(SearchContext);
+  const { DisconnectChatReceiver } = useContext(SendBirdContext);
   const hasInitializedRef = useRef(false);
 
   const unreadCount =
@@ -101,11 +104,20 @@ const ProfileOverViewScreen = ({ navigation }) => {
     navigation.navigate(AppConst.ScreenConst.MY_SIM_SCREEN);
   };
 
+  const completeLogout = async () => {
+    await DisconnectChatReceiver();
+    await logout();
+    resetToGuestHome();
+  };
+
   const ConfirmLogout = () => {
     Alert.alert(
       "Bạn có muốn đăng xuất?",
       "",
-      [{ text: "Hủy" }, { text: "Đồng ý", onPress: () => logout() }],
+      [
+        { text: "Hủy", style: "cancel" },
+        { text: "Đồng ý", onPress: completeLogout },
+      ],
       { cancelable: false },
     );
   };
@@ -395,7 +407,7 @@ const ProfileOverViewScreen = ({ navigation }) => {
             <View testID="info_overView" style={styles.info_overview}>
               <MenuItem
                 iconName="shield-checkmark-outline"
-                label="Chính sách & điều khoản"
+                label="Chính sách quyền riêng tư & Điều khoản sử dụng"
                 onPress={() =>
                   handleNavigateToNativeScreen(
                     AppConst.ScreenConst.POLICY_SCREEN,

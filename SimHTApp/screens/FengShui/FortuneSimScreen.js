@@ -8,7 +8,6 @@ import {
   TextInput,
   StyleSheet,
   SafeAreaView,
-  ToastAndroid,
   Platform,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -16,6 +15,7 @@ import { AppConst } from "../../constants/AppConst";
 import { argonTheme } from "../../constants";
 import { FengShuiContext } from "../../context/FengShuiContext";
 import AppBackHeader from "../../components/AppBackHeader";
+import { showAppMessage } from "../../utils/showAppMessage";
 
 const FortuneSimScreen = ({ navigation }) => {
   useFocusEffect(
@@ -259,23 +259,11 @@ const FortuneSimScreen = ({ navigation }) => {
                 });
               } else {
                 if (name == "" && isValidPhoneNumber(phoneNumber)) {
-                  ToastAndroid.showWithGravity(
-                    "Vui Lòng Kiểm Tra Họ Tên!",
-                    ToastAndroid.SHORT,
-                    ToastAndroid.BOTTOM,
-                  );
+                  showAppMessage("Vui Lòng Kiểm Tra Họ Tên!");
                 } else if (!isValidPhoneNumber(phoneNumber) && name != "") {
-                  ToastAndroid.showWithGravity(
-                    "Vui Lòng Kiểm Tra Số Điện Thoại!",
-                    ToastAndroid.SHORT,
-                    ToastAndroid.BOTTOM,
-                  );
+                  showAppMessage("Vui Lòng Kiểm Tra Số Điện Thoại!");
                 } else {
-                  ToastAndroid.showWithGravity(
-                    "Vui Lòng Kiểm Tra Họ Tên và Số Điện Thoại!",
-                    ToastAndroid.SHORT,
-                    ToastAndroid.BOTTOM,
-                  );
+                  showAppMessage("Vui Lòng Kiểm Tra Họ Tên và Số Điện Thoại!");
                 }
               }
             }}

@@ -8,7 +8,6 @@ import {
   TextInput,
   StyleSheet,
   SafeAreaView,
-  ToastAndroid,
   Platform,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -16,6 +15,7 @@ import { AppConst } from "../../constants/AppConst";
 import { argonTheme } from "../../constants";
 import { FengShuiContext } from "../../context/FengShuiContext";
 import AppBackHeader from "../../components/AppBackHeader";
+import { showAppMessage } from "../../utils/showAppMessage";
 
 const SearchFengShuiScreen = ({ navigation }) => {
   useFocusEffect(
@@ -233,11 +233,7 @@ const SearchFengShuiScreen = ({ navigation }) => {
                   screen: AppConst.ScreenConst.SEARCH_FORTUNE_SIM_DETAIL_SCREEN,
                 });
               } else {
-                ToastAndroid.showWithGravity(
-                  "Vui Lòng Kiểm Tra Họ Tên!",
-                  ToastAndroid.SHORT,
-                  ToastAndroid.BOTTOM,
-                );
+                showAppMessage("Vui Lòng Kiểm Tra Họ Tên!");
               }
             }}
             className="rounded p-2 mt-6"

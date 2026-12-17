@@ -20,15 +20,20 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("get-my-noti")]
-        public ResponseDataViewModel<NotificationModel> GetNotification([FromBody] Guid userId)
+        [ProducesResponseType(typeof(ResponseDataViewModel<NotificationModel>), 200)]
+        public IActionResult GetNotification([FromBody] Guid userId)
         {
-            return _notiRepository.GetNotificationByUser(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId)) return Unauthorized();
+            return Ok(_notiRepository.GetNotificationByUser(currentUserId));
         }
 
         [HttpPost("read-noti")]
-        public ResponseDataModel<string> ReadNotification([FromBody] ReadNotification request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult ReadNotification([FromBody] ReadNotification request)
         {
-            return _notiRepository.ReadNotification(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.userId = userId;
+            return Ok(_notiRepository.ReadNotification(request));
         }
 
     }

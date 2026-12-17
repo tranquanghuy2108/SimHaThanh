@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using EFCoreMySQL.DataContext;
 using Models.Responses;
 using Models.ViewModels;
 using Repositories.Interface;
@@ -15,9 +16,13 @@ namespace WebSIMAPI.Controllers
     public class CollaboratorsGroupController : ControllerBase
     {
         private readonly ICollaboratorsGroupRepository _collaboratorsGroupRepository;
-        public CollaboratorsGroupController(ICollaboratorsGroupRepository collaboratorsGroupRepository)
+        private readonly SIMCenterDbContext _context;
+        public CollaboratorsGroupController(
+            ICollaboratorsGroupRepository collaboratorsGroupRepository,
+            SIMCenterDbContext context)
         {
             _collaboratorsGroupRepository = collaboratorsGroupRepository;
+            _context = context;
         }
         /// <summary>
         /// 
@@ -25,9 +30,11 @@ namespace WebSIMAPI.Controllers
         /// <param name="userId"></param>
         /// <returns></returns>
         [HttpPost("get-my-group")]
-        public ResponseDataPagingModel<CollaboratorsGroupViewModels> GetMyGroup([FromBody] Guid userId)
+        [ProducesResponseType(typeof(ResponseDataPagingModel<CollaboratorsGroupViewModels>), 200)]
+        public IActionResult GetMyGroup([FromBody] Guid userId)
         {
-            return _collaboratorsGroupRepository.GetMyGroup(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId)) return Unauthorized();
+            return Ok(_collaboratorsGroupRepository.GetMyGroup(currentUserId));
         }
         /// <summary>
         /// 
@@ -35,9 +42,11 @@ namespace WebSIMAPI.Controllers
         /// <param name="userId"></param>
         /// <returns></returns>
         [HttpPost("get-group-had-join")]
-        public ResponseDataPagingModel<CollaboratorsGroupViewModels> GetGroupHadJoin([FromBody] Guid userId)
+        [ProducesResponseType(typeof(ResponseDataPagingModel<CollaboratorsGroupViewModels>), 200)]
+        public IActionResult GetGroupHadJoin([FromBody] Guid userId)
         {
-            return _collaboratorsGroupRepository.GetGroupHadJoin(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId)) return Unauthorized();
+            return Ok(_collaboratorsGroupRepository.GetGroupHadJoin(currentUserId));
         }  
         /// <summary>
         /// 
@@ -45,9 +54,14 @@ namespace WebSIMAPI.Controllers
         /// <param name="userId"></param>
         /// <returns></returns>
         [HttpPost("get-member-in-group")]
-        public ResponseDataPagingModel<CollaboratorsGroupMemberModel> GetMemberInGroup([FromBody] int groupId)
+        [ProducesResponseType(typeof(ResponseDataPagingModel<CollaboratorsGroupMemberModel>), 200)]
+        public IActionResult GetMemberInGroup([FromBody] int groupId)
         {
-            return _collaboratorsGroupRepository.GetMemberInGroup(groupId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            if (!_context.CollaboratorsGroups.Any(x => x.Id == groupId && x.OwnerId == userId)
+                && !_context.CollaboratorsGroupUsers.Any(x => x.CollaboratorsGroupId == groupId && x.UserId == userId))
+                return Forbid();
+            return Ok(_collaboratorsGroupRepository.GetMemberInGroup(groupId));
         } 
         /// <summary>
         /// 
@@ -55,9 +69,11 @@ namespace WebSIMAPI.Controllers
         /// <param name="userId"></param>
         /// <returns></returns>
         [HttpPost("get-member-request-join")]
-        public ResponseDataPagingModel<CollaboratorsGroupMemberModel> GetMemberReques([FromBody] Guid userId)
+        [ProducesResponseType(typeof(ResponseDataPagingModel<CollaboratorsGroupMemberModel>), 200)]
+        public IActionResult GetMemberReques([FromBody] Guid userId)
         {
-            return _collaboratorsGroupRepository.GetMemberRequest(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId)) return Unauthorized();
+            return Ok(_collaboratorsGroupRepository.GetMemberRequest(currentUserId));
         }
         /// <summary>
         /// 
@@ -65,9 +81,14 @@ namespace WebSIMAPI.Controllers
         /// <param name="Id"></param>
         /// <returns></returns>
         [HttpPost("get-group-by-id")]
-        public CollaboratorsGroupEditModels GetGroupById([FromBody] int Id)
+        [ProducesResponseType(typeof(CollaboratorsGroupEditModels), 200)]
+        public IActionResult GetGroupById([FromBody] int Id)
         {
-            return _collaboratorsGroupRepository.GetGroupById(Id);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            if (!_context.CollaboratorsGroups.Any(x => x.Id == Id && x.OwnerId == userId)
+                && !_context.CollaboratorsGroupUsers.Any(x => x.CollaboratorsGroupId == Id && x.UserId == userId))
+                return Forbid();
+            return Ok(_collaboratorsGroupRepository.GetGroupById(Id));
         }
         /// <summary>
         /// 
@@ -75,10 +96,14 @@ namespace WebSIMAPI.Controllers
         /// <param name="request"></param>
         /// <returns></returns>
         [HttpPost("create-group")]
-        public ResponseDataModel<string> CreateGroup([FromBody] CollaboratorsGroupEditModels request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult CreateGroup([FromBody] CollaboratorsGroupEditModels request)
         {
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
             request.IsApp = true;
-            return _collaboratorsGroupRepository.Create(request);
+            request.OwnerId = userId;
+            request.discount ??= new List<DiscountModel>();
+            return Ok(_collaboratorsGroupRepository.Create(request));
         }
         /// <summary>
         /// 
@@ -86,10 +111,15 @@ namespace WebSIMAPI.Controllers
         /// <param name="request"></param>
         /// <returns></returns>
         [HttpPost("edit-group")]
-        public ResponseDataModel<string> EditGroup([FromBody] CollaboratorsGroupEditModels request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult EditGroup([FromBody] CollaboratorsGroupEditModels request)
         {
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            if (!_context.CollaboratorsGroups.Any(x => x.Id == request.Id && x.OwnerId == userId)) return Forbid();
             request.IsApp = true;
-            return _collaboratorsGroupRepository.Edit(request);
+            request.OwnerId = userId;
+            request.discount ??= new List<DiscountModel>();
+            return Ok(_collaboratorsGroupRepository.Edit(request));
         }
         /// <summary>
         /// 
@@ -97,9 +127,12 @@ namespace WebSIMAPI.Controllers
         /// <param name="request"></param>
         /// <returns></returns>
         [HttpPost("request-join-group")]
-        public ResponseDataModel<string> RequestJoinGroup([FromBody] CollaboratorsGroupJoinRequestModels request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult RequestJoinGroup([FromBody] CollaboratorsGroupJoinRequestModels request)
         {
-            return _collaboratorsGroupRepository.RequestJoin(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.userId = userId;
+            return Ok(_collaboratorsGroupRepository.RequestJoin(request));
         }
         /// <summary>
         /// 
@@ -107,9 +140,23 @@ namespace WebSIMAPI.Controllers
         /// <param name="request"></param>
         /// <returns></returns>
         [HttpPost("approved-request-join-group")]
-        public ResponseDataModel<string> ApprovedRequestJoinGroup([FromBody] CollaboratorsGroupApprovedRequestModels request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult ApprovedRequestJoinGroup([FromBody] CollaboratorsGroupApprovedRequestModels request)
         {
-            return _collaboratorsGroupRepository.Approved(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            var ids = request.requestIds?.Distinct().ToArray() ?? Array.Empty<int>();
+            if (ids.Length == 0) return BadRequest("Danh sách yêu cầu trống.");
+            var ownedCount = (
+                from joinRequest in _context.CollaboratorsGroupJoinRequests
+                join groupEntity in _context.CollaboratorsGroups on joinRequest.CollaboratorsGroupId equals groupEntity.Id
+                where ids.Contains(joinRequest.Id)
+                    && groupEntity.OwnerId == userId
+                    && joinRequest.Status == Commons.Enums.ApprovedStatus.Waiting
+                select joinRequest.Id
+            ).Distinct().Count();
+            if (ownedCount != ids.Length) return Forbid();
+            request.requestIds = ids.ToList();
+            return Ok(_collaboratorsGroupRepository.Approved(request));
         }
     }
 }

@@ -19,6 +19,23 @@ namespace EFCoreMySQL.Migrations
                 .HasAnnotation("ProductVersion", "7.0.13")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
+            modelBuilder.Entity("EFCoreMySQL.EntityModels.AuthSession", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("char(36)").UseCollation("ascii_general_ci");
+                    b.Property<Guid>("UserId").HasColumnType("char(36)").UseCollation("ascii_general_ci");
+                    b.Property<string>("TokenHash").IsRequired().HasMaxLength(64).HasColumnType("varchar(64)");
+                    b.Property<string>("PreviousTokenHash").HasMaxLength(64).HasColumnType("varchar(64)");
+                    b.Property<DateTime?>("PreviousTokenExpiresUtc").HasColumnType("datetime(6)");
+                    b.Property<string>("ClientType").IsRequired().HasMaxLength(16).HasColumnType("varchar(16)");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime(6)");
+                    b.Property<DateTime>("ExpiresUtc").HasColumnType("datetime(6)");
+                    b.Property<DateTime?>("RevokedUtc").HasColumnType("datetime(6)");
+                    b.HasKey("Id");
+                    b.HasIndex("TokenHash").IsUnique();
+                    b.HasIndex("UserId", "ClientType");
+                    b.ToTable("AuthSessions");
+                });
+
             modelBuilder.Entity("EFCoreMySQL.EntityModels.AppGroup", b =>
                 {
                     b.Property<int>("ID")
@@ -65,6 +82,16 @@ namespace EFCoreMySQL.Migrations
                     b.ToTable("AppRole");
                 });
 
+            modelBuilder.Entity("EFCoreMySQL.EntityModels.AuthSession", b =>
+                {
+                    b.HasOne("EFCoreMySQL.EntityModels.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("EFCoreMySQL.EntityModels.AppRoleGroup", b =>
                 {
                     b.Property<Guid>("RoleId")
@@ -103,6 +130,13 @@ namespace EFCoreMySQL.Migrations
 
                     b.Property<string>("ConcurrencyStamp")
                         .HasColumnType("longtext");
+
+                    b.Property<Guid?>("CreateBy")
+                        .HasColumnType("char(36)")
+                        .UseCollation("ascii_general_ci");
+
+                    b.Property<DateTime?>("CreateTime")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<int?>("DiscountForSimSellersId")
                         .HasColumnType("int");
@@ -164,6 +198,13 @@ namespace EFCoreMySQL.Migrations
 
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<Guid?>("UpdateBy")
+                        .HasColumnType("char(36)")
+                        .UseCollation("ascii_general_ci");
+
+                    b.Property<DateTime?>("UpdateTime")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<string>("UserName")
                         .HasColumnType("longtext");

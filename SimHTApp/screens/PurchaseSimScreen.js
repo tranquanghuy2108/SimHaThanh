@@ -8,7 +8,6 @@ import {
   Image,
   StatusBar,
   TouchableWithoutFeedback,
-  ToastAndroid,
   Text,
   Animated,
   Dimensions,
@@ -17,8 +16,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import Config from "../constants/Config";
-import SendBird from "sendbird";
+import { useSendbirdChat } from "@sendbird/uikit-react-native";
 // Argon themed components
 import { argonTheme } from "../constants";
 import Ionicons from "react-native-vector-icons/Ionicons";
@@ -37,6 +35,8 @@ import {
   responsiveHeight,
 } from "react-native-responsive-dimensions";
 import { AppConst } from "../constants/AppConst";
+import { getOrCreateSupportChannel, sendChannelMessage } from "../utils/sendbirdSupport";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const netWorkNames = [
   { name: "Viettel", id: 1, image: require("../assets/imgs/icon_viettel.png") },
@@ -88,10 +88,10 @@ const BorrowTimeDatas = [
 
 const PurchaseSimScreen = ({ navigation, route }) => {
   const height = Dimensions.get("window").height;
-  const { userInfos, userInfoData } = useContext(AuthContext);
+  const { userInfos, userInfoData, configData } = useContext(AuthContext);
+  const { sdk } = useSendbirdChat();
   const { GetUserInfo } = useContext(AuthContext);
   const { CreateOrder } = useContext(OrderContext);
-  const { configData, GetConfigData } = useContext(AuthContext);
   const ConvertCurrency = (numberString) => {
     const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
       style: "currency",
@@ -103,7 +103,6 @@ const PurchaseSimScreen = ({ navigation, route }) => {
 
   useEffect(() => {
     GetUserInfo();
-    GetConfigData();
   }, []);
 
   const headerHeight = useHeaderHeight();
@@ -113,6 +112,8 @@ const PurchaseSimScreen = ({ navigation, route }) => {
   const [noteEdit, SetNoteEdit] = useState("");
 
   const [payMode, SetPayMode] = useState(0);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [buyEsim, SetBuyEsim] = useState(false);
 
   const EditName = (text) => {
@@ -375,42 +376,20 @@ const PurchaseSimScreen = ({ navigation, route }) => {
     SetPayMode(orderType);
     handlePress();
   };
-  const ChatToSupport = () => {
-    const sb = new SendBird({ appId: Config.SEND_BIRD_APP_ID });
-    sb.connect(userInfos.id, (user, error) => {
-      if (error) {
-        console.error("Error connecting to Sendbird:", error);
-      } else {
-        var userId1 = userInfos.id;
-        var userId2 = Config.SEND_BIRD_SUPPORT_ID;
-        const params = new sb.GroupChannelParams();
-        params.isDistinct = true; // Tạo một kênh duy nhất cho hai người dùng
-        params.addUserIds([userId1, userId2]);
-
-        sb.GroupChannel.createChannel(params, (groupChannel, error) => {
-          if (error) {
-            console.error("Error creating group channel:", error);
-          } else {
-            const channelUrl = groupChannel.url;
-            const message = `Tôi đang quan tâm tình trạng số thuê bao ${route.params.simDataParam.phoneNumber}`;
-
-            const params = new sb.UserMessageParams();
-            params.message = message;
-
-            groupChannel.sendUserMessage(params, (userMessage, error) => {
-              if (error) {
-                console.error("Error sending user message:", error);
-              } else {
-                console.log("User message sent successfully:", userMessage);
-                navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
-                  channelUrl: channelUrl,
-                });
-              }
-            });
-          }
-        });
-      }
-    });
+  const ChatToSupport = async () => {
+    try {
+      const channel = await getOrCreateSupportChannel(sdk, userInfos.id);
+      await sendChannelMessage(
+        channel,
+        `Tôi đang quan tâm tình trạng số thuê bao ${route.params.simDataParam.phoneNumber}`,
+      );
+      navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
+        channelUrl: channel.url,
+      });
+    } catch (error) {
+      console.error("Error opening Sendbird support chat:", error);
+      Alert.alert("Không thể mở chat", "Vui lòng thử lại sau.");
+    }
   };
 
   const AskSimHandle = async () => {
@@ -458,11 +437,7 @@ const PurchaseSimScreen = ({ navigation, route }) => {
                   (remainingSeconds % (60 * 60)) / 60,
                 );
                 const remainingSecondsCount = remainingSeconds % 60;
-                ToastAndroid.showWithGravity(
-                  `Đã đạt giới hạn lượt hỏi Sim. Vui lòng thử lại sau ${remainingMinutes} phút: ${remainingSecondsCount} giây nữa!`,
-                  ToastAndroid.SHORT,
-                  ToastAndroid.BOTTOM,
-                );
+                showAppMessage(`Đã đạt giới hạn lượt hỏi Sim. Vui lòng thử lại sau ${remainingMinutes} phút: ${remainingSecondsCount} giây nữa!`);
               }
             }
           }
@@ -1042,88 +1017,80 @@ const PurchaseSimScreen = ({ navigation, route }) => {
 
                 <TouchableOpacity
                   activeOpacity={0.9}
-                  style={styles.buyButton}
-                  onPress={() => {
+                  style={[styles.buyButton, isSubmitting && { opacity: 0.6 }]}
+                  disabled={isSubmitting}
+                  onPress={async () => {
+                    if (submittingRef.current) return;
                     if (
-                      nameEdit != "" &&
-                      callEdit != "" &&
+                      nameEdit?.trim() &&
+                      callEdit?.trim() &&
                       isValidPhoneNumber(callEdit) &&
-                      addressEdit != ""
+                      addressEdit?.trim()
                     ) {
-                      if (payMode === 0) {
-                        CreateOrder(
-                          parseInt(payMode),
-                          route.params.simDataParam.id.toString(),
-                          parseInt(simPrice),
-                          parseInt(CalculateDiscountPer(parseInt(simPrice))),
-                          nameEdit,
-                          callEdit,
-                          addressEdit,
-                          noteEdit,
-                          Math.round(orderTotalPrice),
-                          buyEsim,
+                      submittingRef.current = true;
+                      setIsSubmitting(true);
+                      try {
+                        const isInstallment = payMode === 3;
+                        if (isInstallment && !installmentConfig) {
+                          Alert.alert("Chưa thể đặt hàng", "Chưa tải được thông tin trả góp. Vui lòng thử lại.");
+                          return;
+                        }
+                        const targetDate = isInstallment
+                          ? addMonths(new Date(), borrowTime)
+                          : new Date();
+                        const selectedSimPrice = Number(
+                          isSale ? route.params.simDataParam.priceOnSale : simPrice,
                         );
-                        setTimeout(() => {
-                          navigation.goBack();
-                          hideAnimation();
-                        }, 200);
-                      } else if (payMode === 3) {
-                        const currentDate = new Date(); // Lấy ngày hiện tại
-                        const targetDate = addMonths(currentDate, borrowTime);
-                        CreateOrder(
-                          parseInt(payMode),
-                          route.params.simDataParam.id.toString(),
-                          parseInt(simPrice),
-                          parseInt(CalculateDiscountPer(parseInt(simPrice))),
-                          nameEdit,
-                          callEdit,
-                          addressEdit,
+                        const success = await CreateOrder(
+                          payMode,
+                          route.params.simDataParam.id,
+                          selectedSimPrice,
+                          Number(CalculateDiscountPer(selectedSimPrice)),
+                          nameEdit.trim(),
+                          callEdit.trim(),
+                          addressEdit.trim(),
                           noteEdit,
                           Math.round(orderTotalPrice),
                           buyEsim,
-                          parseInt(borrowTime),
-                          targetDate.getDate(),
+                          isInstallment ? Number(borrowTime) : 0,
+                          isInstallment ? targetDate.getDate() : 0,
                           targetDate,
-                          parseInt(payFirst),
-                          parseInt(payAfter),
-                          parseFloat(payMonth),
-                          installmentConfig.installment_DailyInterestRate,
+                          isInstallment ? Number(payFirst) : 0,
+                          isInstallment ? Number(payAfter) : 0,
+                          isInstallment ? Number(payMonth) : 0,
+                          isInstallment ? Number(installmentConfig.installment_DailyInterestRate) : 0,
                         );
-                        setTimeout(() => {
+                        if (success) {
                           navigation.goBack();
-                          hideAnimation();
-                        }, 200);
+                        }
+                      } catch {
+                        Alert.alert("Mua hàng thất bại", "Không thể tạo đơn hàng. Vui lòng thử lại.");
+                      } finally {
+                        submittingRef.current = false;
+                        setIsSubmitting(false);
                       }
                     } else {
                       const missingFields = [];
 
-                      if (nameEdit === "") {
+                      if (!nameEdit?.trim()) {
                         missingFields.push("Họ Tên");
                       }
 
-                      if (!isValidPhoneNumber(callEdit)) {
+                      if (!callEdit?.trim() || !isValidPhoneNumber(callEdit)) {
                         missingFields.push("Số Điện Thoại");
                       }
 
-                      if (addressEdit === "") {
+                      if (!addressEdit?.trim()) {
                         missingFields.push("Địa Chỉ");
                       }
 
                       if (missingFields.length === 0) {
                       } else if (missingFields.length === 3) {
-                        ToastAndroid.showWithGravity(
-                          "Vui lòng kiểm tra Thông Tin!",
-                          ToastAndroid.SHORT,
-                          ToastAndroid.BOTTOM,
-                        );
+                        showAppMessage("Vui lòng kiểm tra Thông Tin!");
                       } else {
-                        ToastAndroid.showWithGravity(
-                          "Vui lòng kiểm tra " +
+                        showAppMessage("Vui lòng kiểm tra " +
                             missingFields.join(", ") +
-                            " !",
-                          ToastAndroid.SHORT,
-                          ToastAndroid.BOTTOM,
-                        );
+                            " !");
                       }
                     }
                   }}
@@ -1135,7 +1102,7 @@ const PurchaseSimScreen = ({ navigation, route }) => {
                       size={15}
                     ></Ionicons>
                     <Text style={{ color: "white", fontWeight: "bold" }}>
-                      {`MUA`}
+                      {isSubmitting ? "ĐANG ĐẶT..." : "MUA"}
                     </Text>
                   </Text>
                 </TouchableOpacity>

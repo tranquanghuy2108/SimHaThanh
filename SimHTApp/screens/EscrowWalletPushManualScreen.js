@@ -18,12 +18,12 @@ import {
   Text,
   ScrollView,
   TextInput,
-  ToastAndroid,
 } from "react-native";
 import Config from "../constants/Config";
 import { AuthContext } from "../context/AuthContext";
 import { EscrowWalletContext } from "../context/EscrowWalletContext";
 import { AppConst } from "../constants/AppConst";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const ConvertCurrency = (numberString) => {
   const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
@@ -80,18 +80,10 @@ const EscrowWalletPushManualScreen = ({ navigation, route }) => {
     try {
       await Clipboard.setString(value);
       console.log("Sao chép thành công!");
-      ToastAndroid.showWithGravity(
-        "Sao chép thành công!",
-        ToastAndroid.LONG,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage("Sao chép thành công!", { duration: "long" });
     } catch (error) {
       console.log("Lỗi khi sao chép:", error);
-      ToastAndroid.showWithGravity(
-        "Sao chép thất bại!",
-        ToastAndroid.LONG,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage("Sao chép thất bại!", { duration: "long" });
     }
   };
   const CardContentRow = ({ data }) => {

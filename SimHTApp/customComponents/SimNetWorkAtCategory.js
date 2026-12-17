@@ -68,17 +68,8 @@ const SimNetWorkCard = (prop) => {
         onPress={() => {
           search(null, null, [prop.network.id], null, { resetFilters: true });
 
-          const currentIndex = prop.routeProp.state?.index || 0; // Lấy chỉ số của màn hình hiện tại
-          prop.pathProp.reset({
-            index: currentIndex,
-            routes: [
-              {
-                name: AppConst.ScreenConst.SEARCH_SCREEN, // Tên của stack
-                params: {
-                  screenParam: AppConst.SearchFrameConst.IS_RESULT,
-                },
-              },
-            ],
+          prop.pathProp.navigate(AppConst.ScreenConst.SEARCH_SCREEN, {
+            screenParam: AppConst.SearchFrameConst.IS_RESULT,
           });
         }}
       >

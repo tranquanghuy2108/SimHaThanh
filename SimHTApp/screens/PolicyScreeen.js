@@ -24,7 +24,9 @@ const PolicyScreeen = ({ navigation }) => (
       >
         <Ionicons name="chevron-back-outline" color="white" size={26} />
       </TouchableOpacity>
-      <Text style={styles.headerTitle}>Điều khoản sử dụng</Text>
+      <Text style={styles.headerTitle}>
+        Chính sách quyền riêng tư & Điều khoản sử dụng
+      </Text>
       <View style={styles.headerSpacer} />
     </View>
     <View style={styles.body}>

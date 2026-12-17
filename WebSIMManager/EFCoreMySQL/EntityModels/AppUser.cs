@@ -29,6 +29,10 @@ namespace EFCoreMySQL.EntityModels
         public bool IsConsignmentAgent { get; set; }
         [DefaultValue(true)]
         public bool IsActive { get; set; }
+        public Guid? CreateBy { get; set; }
+        public Guid? UpdateBy { get; set; }
+        public DateTime? CreateTime { get; set; }
+        public DateTime? UpdateTime { get; set; }
         public int? DiscountForSimSellersId { get; set; }
 	}
 }

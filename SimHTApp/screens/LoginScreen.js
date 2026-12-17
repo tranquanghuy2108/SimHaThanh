@@ -232,7 +232,9 @@ const LoginScreen = ({ navigation }) => {
             </Text>
           </Block>
           <TouchableOpacity onPress={() => setTermsVisible(true)}>
-            <Text style={styles.termsLink}>Điều khoản sử dụng & Quy tắc cộng đồng</Text>
+            <Text style={styles.termsLink}>
+              Chính sách quyền riêng tư & Điều khoản sử dụng
+            </Text>
           </TouchableOpacity>
         </KeyboardAvoidingView>
       </View>

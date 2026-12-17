@@ -8,7 +8,7 @@ const DataPackageProvider = ({ children }) => {
 
     const { SetLoading } = useContext(SetLoadingContext);
     //
-    const [simDataPackages, SetSimDataPackageState] = useState(null);
+    const [simDataPackages, SetSimDataPackageState] = useState(/** @type {import("../models/api").ProductTypeOfSimData[] | null} */ (null));
     const GetSimDataPackage = () => {
         SetLoading(true);
         axios.get(Config.BASE_URL + '/api/sim/get-data-sim',

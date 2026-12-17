@@ -6,10 +6,10 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
-  ToastAndroid,
 } from "react-native";
 import { CollaboratorContext } from "../context/CollaboratorContext";
 import { argonTheme } from "../constants";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const CreateCollaboratorScreen = ({ navigation }) => {
   useFocusEffect(
@@ -31,11 +31,7 @@ const CreateCollaboratorScreen = ({ navigation }) => {
     if (CheckNameGroup()) {
       return true;
     } else {
-      ToastAndroid.showWithGravity(
-        "Vui lòng kiểm tra tên nhóm!",
-        ToastAndroid.SHORT,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage("Vui lòng kiểm tra tên nhóm!");
       return false;
     }
   };

@@ -1,7 +1,5 @@
-import React, { useContext, useCallback } from "react";
-import { useFocusEffect } from "@react-navigation/native";
+import React, { useContext, useRef } from "react";
 import {
-  Dimensions,
   ScrollView,
   TouchableOpacity,
   View,
@@ -10,32 +8,21 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 // Galio components
-import { Checkbox, Text } from "galio-framework";
-import { Button } from "../components";
+import { Text } from "galio-framework";
 // Argon themed components
 import { argonTheme } from "../constants";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { MySimContext } from "../context/MySimContext";
-import { AppConst } from "../constants/AppConst";
 import { BottomTabContext } from "../context/BottomTabContext";
 import MySimEmphasizFilter from "../customComponents/MySimEmphasizFilter";
-import {
-  responsiveHeight,
-  responsiveWidth,
-  responsiveFontSize,
-} from "react-native-responsive-dimensions";
-
-const ConvertCurrency = (numberString) => {
-  const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
-    style: "currency",
-    currency: "VND",
-  });
-  return formattedNumber;
-};
+import AgentSimCard from "../customComponents/AgentSimCard";
 
 const MySimScreen = (props) => {
   const { search, searchPaging } = useContext(MySimContext);
   const { searchResult } = useContext(MySimContext);
+  const searchInputRef = useRef(null);
+
+  const visibleSims = searchResult || [];
 
   const SearchButton = () => {
     const { searchMySimKey, SetSearchMySim } = useContext(BottomTabContext);
@@ -46,24 +33,14 @@ const MySimScreen = (props) => {
     const handleInputSubmit = async () => {
       search(searchMySimKey);
     };
-    const handleBlur = () => {
-      console.log("Hello blur");
-      search(searchMySimKey);
-    };
-
     return (
-      <TouchableOpacity
-        className="flex-1"
-        activeOpacity={0.9}
-        onPress={() => {
-          handleInputFocus();
-        }}
-      >
-        <View className="flex-row flex-0 items-center rounded-full bg-white mx-1">
+      <View className="flex-1 flex-row items-center mx-1">
+        <View className="flex-1 flex-row items-center rounded-full bg-white mr-2">
           <View className="bg-transparent rounded-full m-3">
             <Ionicons name="search-outline" color="black" size={20}></Ionicons>
           </View>
           <TextInput
+            ref={searchInputRef}
             placeholder="Tìm SIM của tôi"
             placeholderTextColor={"gray"}
             className="flex-1 text-base p-1 tracking-wider"
@@ -72,10 +49,21 @@ const MySimScreen = (props) => {
             onChangeText={handleInputChange}
             value={searchMySimKey}
             onSubmitEditing={handleInputSubmit}
-            onBlur={handleBlur}
           />
         </View>
-      </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Tìm SIM"
+          activeOpacity={0.8}
+          onPress={handleInputSubmit}
+          className="flex-row items-center justify-center rounded-full bg-white px-3 py-3"
+        >
+          <Ionicons name="search" color={argonTheme.COLORS.ERROR} size={19} />
+          <Text style={{ color: argonTheme.COLORS.ERROR, fontWeight: "700", marginLeft: 5 }}>
+            Tìm
+          </Text>
+        </TouchableOpacity>
+      </View>
     );
   };
 
@@ -139,76 +127,15 @@ const MySimScreen = (props) => {
     );
   };
 
-  const SearchResult = ({ item }) => {
+  const SearchResult = () => {
     return (
-      <View className="">
-        {searchResult &&
-          searchResult.map((item, index) => {
+      <View style={styles.simList}>
+        {visibleSims.map((item, index) => {
             return (
-              <View
+              <AgentSimCard
                 key={`sim-${item.id ?? item.simNumber ?? "unknown"}-${index}`}
-                className="flex-row bg-white border-b border-stone-300"
-              >
-                <View className="ml-3 items-left justify-center">
-                  <Checkbox color="warning" />
-                </View>
-                <View className="flex-1 ml-5 items-left justify-center space-y-4">
-                  <Text
-                    className="font-bold text-sm"
-                    style={{ fontSize: responsiveFontSize(2.5) }}
-                  >
-                    {item.simNumber}
-                  </Text>
-                  <Text
-                    className="text-xs"
-                    style={{ fontSize: responsiveFontSize(2) }}
-                  >
-                    {item.network}
-                  </Text>
-                </View>
-                <View className="items-end justify-center ">
-                  <Text
-                    className="font-bold text-sm mx-2"
-                    style={{ fontSize: responsiveFontSize(2) }}
-                  >
-                    {ConvertCurrency(item.simPrice)}
-                  </Text>
-                  <Button
-                    style={{
-                      height: responsiveHeight(5),
-                      width: responsiveWidth(22),
-                    }}
-                    color="error"
-                    onPress={() => {
-                      // openPopup(item)
-                      var simDataParam = {
-                        id: item.id,
-                        phoneNumber: item.simNumber,
-                        networkID: "",
-                        networkName: item.network,
-                        isSaleActive: false,
-                        price: item.simPrice,
-                        priceOnSale: null,
-                      };
-
-                      props.navigation.push(AppConst.StackConst.NATIVE_STACK, {
-                        screen: AppConst.ScreenConst.PURCHASE_SIM,
-                        params: { simDataParam: simDataParam },
-                      });
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: responsiveFontSize(1.9),
-                        color: "white",
-                        fontWeight: "bold",
-                      }}
-                    >
-                      Đặt mua
-                    </Text>
-                  </Button>
-                </View>
-              </View>
+                sim={item}
+              />
             );
           })}
       </View>
@@ -228,14 +155,16 @@ const MySimScreen = (props) => {
       </SafeAreaView>
       <MySimEmphasizFilter />
       <ScrollView
-        style={{ marginBottom: responsiveHeight(14) }}
+        style={styles.results}
+        contentContainerStyle={styles.resultsContent}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
         onScroll={({ nativeEvent }) => {
           const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
           const isEndReached =
             layoutMeasurement.height + contentOffset.y >=
             contentSize.height - 1;
           if (isEndReached) {
-            console.log("reach end");
             if (
               searchResult &&
               searchResult.length > 0 &&
@@ -246,7 +175,7 @@ const MySimScreen = (props) => {
           }
         }}
       >
-        {searchResult && searchResult.length > 0 ? (
+        {visibleSims.length > 0 ? (
           <SearchResult />
         ) : (
           <NoResultData />
@@ -261,6 +190,19 @@ export default MySimScreen;
 const styles = {
   container: {
     flex: 1,
+  },
+  results: {
+    flex: 1,
+  },
+  resultsContent: {
+    flexGrow: 1,
+    paddingBottom: 16,
+  },
+  simList: {
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
   headerSafeArea: {
     backgroundColor: argonTheme.COLORS.ERROR,

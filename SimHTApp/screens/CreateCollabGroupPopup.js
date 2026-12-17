@@ -8,7 +8,6 @@ import {
   Linking,
   KeyboardAvoidingView,
   ScrollView,
-  ToastAndroid,
   Image,
 } from "react-native";
 import {
@@ -25,6 +24,7 @@ import CreateCollaboratorScreen from "./CreateCollaboratorScreen";
 import { AuthContext } from "../context/AuthContext";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import Config from "../constants/Config";
+import { showAppMessage } from "../utils/showAppMessage";
 const CreateCollabGroupPopup = ({ onClose }) => {
   const { toggleCreateCollabPopUp } = useContext(BottomTabContext);
   const {
@@ -55,11 +55,7 @@ const CreateCollabGroupPopup = ({ onClose }) => {
     if (CheckNameGroup()) {
       return true;
     } else {
-      ToastAndroid.showWithGravity(
-        "Vui lòng kiểm tra tên nhóm!",
-        ToastAndroid.SHORT,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage("Vui lòng kiểm tra tên nhóm!");
       return false;
     }
   };

@@ -43,6 +43,7 @@ import { InstallmentProvider } from "./context/InstallmentContext.js";
 import { NotificationMailProvider } from "./context/NotificationMailContext.js";
 
 import { EscrowWalletProvider } from "./context/EscrowWalletContext.js";
+import AppMessageHost from "./components/AppMessageHost";
 
 const isAndroidExpoGo = Platform.OS === "android" && isRunningInExpoGo();
 
@@ -142,7 +143,8 @@ export default function App() {
                                                       >
                                                         <Block flex>
                                                           {rootViewIsReady ? <AppNav /> : null}
-                                                          </Block>
+                                                          <AppMessageHost />
+                                                        </Block>
                                                         </GalioProvider>
                                                   </View>
                                                 </FilterProvider>

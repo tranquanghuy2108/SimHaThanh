@@ -156,11 +156,11 @@ const SimTypeInit = [
 ];
 
 const HomeProvider = ({ children }) => {
-  const [flashSaleData, SetFlashSaleData] = useState(null);
-  const [dayPromotionData, SetDayPromotion] = useState(null);
-  const [lasUpdateData, SetLastUpdateSim] = useState(null);
-  const [simTypeDatas, SetSimTypes] = useState(null);
-  const [netWorkDatas, SetNetWorks] = useState(null);
+  const [flashSaleData, SetFlashSaleData] = useState(/** @type {import("../models/api").FlashSaleModel | null} */ (null));
+  const [dayPromotionData, SetDayPromotion] = useState(/** @type {import("../models/api").SIMViewOnApp[] | null} */ (null));
+  const [lasUpdateData, SetLastUpdateSim] = useState(/** @type {import("../models/api").SIMViewOnApp[] | null} */ (null));
+  const [simTypeDatas, SetSimTypes] = useState(/** @type {import("../models/api").TypeOfSIMViewModel[] | null} */ (null));
+  const [netWorkDatas, SetNetWorks] = useState(/** @type {import("../models/api").SIMNetworkViewModel[] | null} */ (null));
 
   const [popUpData, SetPopUpDataState] = useState(null);
   const [isPopupVisible, setPopupVisibleState] = useState(false);

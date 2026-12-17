@@ -23,7 +23,6 @@ namespace WebSIMAPI.Controllers
         private readonly IAppContentRepository _appContentRepository;
         private readonly ISIMOrderRepository _simOrderRepository;
         private readonly ISystemConfigRepository _systemConfigRepository;
-        int eSimPrice = 30000;
 
         public SIMController(
             ISIMRepository repository,
@@ -36,26 +35,52 @@ namespace WebSIMAPI.Controllers
             _simOrderRepository = simOrderRepository;
             _appContentRepository = appContentRepository;
             _systemConfigRepository = systemConfigRepository;
-            var sysConfig = _systemConfigRepository.GetAppSysConfig();
-            eSimPrice = sysConfig.ESim_SimPrice;
         }
 
         // GET: api/<SIMController>
         [AllowAnonymous]
         [HttpPost("search")]
+        [ProducesResponseType(typeof(List<SimOnAppModel>), 200)]
         public List<SimOnAppModel> SearchSIM([FromBody] SearchSIMRequest request)
         {
-            if (request.pageIndex == 0)
+            if (request.pageIndex <= 0)
                 request.pageIndex = 1;
-            if (request.pageSize == 0)
+            if (request.pageSize <= 0)
                 request.pageSize = 50;
 
             return _simRepository.GetSIMAPI(request);
         }
 
+        [AllowAnonymous]
+        [HttpPost("search-sim")]
+        [ProducesResponseType(typeof(List<SimOnAppModel>), 200)]
+        public List<SimOnAppModel> SearchSIMOnApp([FromBody] SearchSIMRequest request)
+        {
+            if (request.pageIndex <= 0)
+                request.pageIndex = 1;
+            if (request.pageSize <= 0)
+                request.pageSize = 50;
+
+            request.userId = Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)
+                ? userId
+                : null;
+            return _simRepository.SearchSIMOnApp(request);
+        }
+
+        [HttpPost("search-owner-of-sim")]
+        [ProducesResponseType(typeof(List<OwnerOfSimViewModel>), 200)]
+        public IActionResult SearchOwnerOfSim([FromBody] SearchOwnerOfSimRequest request)
+        {
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+
+            request.UserId = userId;
+            return Ok(_simRepository.SearchOwnerOfSim(request));
+        }
+
         // GET: api/<SIMController>
         [AllowAnonymous]
         [HttpPost("search-sim-data")]
+        [ProducesResponseType(typeof(List<SimOnAppModel>), 200)]
         public List<SimOnAppModel> SearchSIMDataOnApp([FromBody] SearchSIMDataOnAppRequest request)
         {
             if (request.pageIndex == 0)
@@ -68,28 +93,71 @@ namespace WebSIMAPI.Controllers
 
         // GET: api/<SIMController>
         [HttpPost("search-sim-of-agent")]
-        public List<SimOnAppModel> SearchSIMOfAgentOnApp(
+        [ProducesResponseType(typeof(List<SimOnAppModel>), 200)]
+        public ActionResult<List<SimOnAppModel>> SearchSimOfAgent(
             [FromBody] SearchSIMOfAgentOnAppRequest request
         )
         {
-            if (request.pageIndex == 0)
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+
+            if (request.pageIndex <= 0)
                 request.pageIndex = 1;
-            if (request.pageSize == 0)
+            if (request.pageSize <= 0)
                 request.pageSize = 50;
 
-            return _simRepository.GetSIMOfAgentOnAppAPI(request);
+            request.userId = userId;
+            return Ok(_simRepository.SearchSimOfAgent(request));
+        }
+
+        [HttpPost("mysims")]
+        [ProducesResponseType(typeof(List<SimOnAppModel>), 200)]
+        [ProducesResponseType(400)]
+        [ProducesResponseType(401)]
+        [ProducesResponseType(403)]
+        public ActionResult<List<SimOnAppModel>> GetMySims([FromBody] MySimsRequest request)
+        {
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            if (request.userId == Guid.Empty) return BadRequest("userId is required.");
+            if (request.userId != userId) return Forbid();
+            if (!Enum.IsDefined(request.simOnAppStatus))
+                return BadRequest("simOnAppStatus is invalid.");
+
+            if (request.pageIndex <= 0) request.pageIndex = 1;
+            if (request.pageSize <= 0) request.pageSize = 50;
+
+            return Ok(_simRepository.GetMySims(request));
         }
 
         //
         [AllowAnonymous]
         [HttpPost("create-order")]
-        public ResponseDataModel<int> CreateSimOrder([FromBody] SIMOrderModel request)
+        [ProducesResponseType(typeof(ResponseDataModel<int>), 200)]
+        public ResponseDataModel<int> CreateSimOrder([FromBody] CreateSimOrderRequest request)
         {
-            var result = _simOrderRepository.CreateSIMOrder(request);
+            if (request.PaymentType != PaymentType.COD && request.PaymentType != PaymentType.Online)
+                return new() { Code = "0", Message = "Phương thức thanh toán không hợp lệ." };
+
+            var authenticated = Guid.TryParse(User.FindFirst("Id")?.Value, out var userId);
+            var model = new SIMOrderModel
+            {
+                simInOrders = request.simInOrders.Select(x => new SimInOrder
+                {
+                    simId = x.simId,
+                    usingEsim = x.usingEsim,
+                }).ToList(),
+                Name = request.Name,
+                PhoneNum = request.PhoneNum,
+                Address = request.Address,
+                Note = request.Note,
+                PaymentType = request.PaymentType,
+                UserBuyId = authenticated ? userId : new Guid("08dc44ac-5797-4335-8ea0-3a97bd9a08e5"),
+                UserId = authenticated ? userId : null,
+            };
+            var result = _simOrderRepository.CreateSIMOrder(model);
 
             if (result.Code == "1")
             {
-                var simInfo = _simRepository.GetSIMInfo(request.simInOrders.FirstOrDefault().simId);
+                var simInfo = _simRepository.GetSIMInfo(model.simInOrders[0].simId);
                 _ = TelegramHelper.SendMessage(
                     -4286160390,
                     "Sim số: " + simInfo.Number + " vừa được đặt qua app simhathanh"
@@ -100,35 +168,31 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("create-order-in-cart")]
+        [ProducesResponseType(typeof(ResponseDataModel<int>), 200)]
         public ResponseDataModel<int> CreateOrderInCart([FromBody] OrderSimInCart request)
         {
             ResponseDataModel<int> resp = new();
             SIMOrderModel model = new SIMOrderModel();
             List<SimInOrder> simIds = new();
-            double simPrice = 0;
-            double totalPrice = 0;
             List<int> ids = new();
             foreach (var item in request.ItemInCarts)
             {
-                simPrice += item.Price * item.Qty;
-                totalPrice += simPrice;
-                if (item.Esim)
-                    totalPrice += eSimPrice;
                 if (item.Type == SIMProductType.Normal)
                 {
+                    if (item.Qty != 1)
+                        return new() { Code = "-2", Message = "Số lượng SIM trong giỏ hàng không hợp lệ." };
                     simIds.Add(
                         new()
                         {
                             simId = item.Id,
                             usingEsim = item.Esim,
-                            simPrice = item.Price,
                         }
                     );
                 }
                 else
                 {
                     ids = _simRepository.GetSimIdsRandom(item.Qty, item.Id);
-                    if (ids.Count() <= 0)
+                    if (ids.Count != item.Qty)
                     {
                         resp.Code = "-2";
                         resp.Message =
@@ -141,13 +205,11 @@ namespace WebSIMAPI.Controllers
                     {
                         foreach (var simId in ids)
                         {
-                            var simInfo = _simRepository.GetSIMInfo(simId);
                             simIds.Add(
                                 new()
                                 {
                                     simId = simId,
                                     usingEsim = item.Esim,
-                                    simPrice = simInfo.Price,
                                 }
                             );
                         }
@@ -155,14 +217,20 @@ namespace WebSIMAPI.Controllers
                 }
             }
 
-            model.PriceOfSim = simPrice;
-            model.PriceOrder = totalPrice;
             model.simInOrders = simIds;
             model.PhoneNum = request.CusPhone;
             model.Address = request.CusAddress + " - " + request.CusProvince;
             model.Note = "Đặt sim qua web (" + request.CusName + ") - " + request.CusNote;
             model.Name = request.CusName;
-            model.UserBuyId = new Guid("08dc44ac-5797-4335-8ea0-3a97bd9a08e5");
+            if (Guid.TryParse(User.FindFirst("Id")?.Value, out var cartBuyerId))
+            {
+                model.UserBuyId = cartBuyerId;
+                model.UserId = cartBuyerId;
+            }
+            else
+            {
+                model.UserBuyId = new Guid("08dc44ac-5797-4335-8ea0-3a97bd9a08e5");
+            }
             if (request.PaymentMethod == 0)
             {
                 model.PaymentType = PaymentType.COD;
@@ -185,6 +253,7 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("create-simdata-order")]
+        [ProducesResponseType(typeof(ResponseDataModel<int>), 200)]
         public ResponseDataModel<int> CreateSimDataOrder([FromBody] OrderSIMDataOnHomeModel request)
         {
             SIMOrderModel model = new SIMOrderModel();
@@ -195,7 +264,7 @@ namespace WebSIMAPI.Controllers
                     request.Amount,
                     request.ProductTypeId
                 );
-                if (simDataIds.Count() <= 0)
+                if (simDataIds.Count != request.Amount)
                 {
                     ResponseDataModel<int> resp = new();
                     resp.Code = "-2";
@@ -206,20 +275,26 @@ namespace WebSIMAPI.Controllers
                 {
                     foreach (var simId in simDataIds)
                     {
-                        var simInfo = _simRepository.GetSIMInfo(simId);
                         simInOrders.Add(
                             new SimInOrder()
                             {
                                 simId = simId,
-                                simPrice = simInfo.Price,
                                 usingEsim = request.BuyEsim,
                             }
                         );
                     }
                 }
             }
+            else
+            {
+                foreach (var value in request.SimIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (!int.TryParse(value, out var simId) || simId <= 0)
+                        return new() { Code = "0", Message = "Danh sách SIM không hợp lệ." };
+                    simInOrders.Add(new SimInOrder { simId = simId, usingEsim = request.BuyEsim });
+                }
+            }
             var productType = _simRepository.GetProductTypeById(request.ProductTypeId);
-            var Price = request.PriceOrder;
             model.simInOrders = simInOrders;
             model.PhoneNum = request.CusPhone;
             model.Address = request.CusAddress + " - " + request.CusProvince;
@@ -227,11 +302,11 @@ namespace WebSIMAPI.Controllers
             if (request.BuyEsim)
             {
                 model.Note += " - Mua eSim";
-                Price += request.Amount * eSimPrice;
             }
-            model.PriceOfSim = Price;
-            model.PriceOrder = Price;
-            model.UserBuyId = request.UserBuyId ?? new();
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var dataBuyerId))
+                return new() { Code = "0", Message = "Không xác định được tài khoản." };
+            model.UserBuyId = dataBuyerId;
+            model.UserId = dataBuyerId;
             model.Name = request.CusName;
             if (request.PaymentMethod == 0)
             {
@@ -254,24 +329,27 @@ namespace WebSIMAPI.Controllers
 
         //
         [HttpPost("cancel-order")]
-        public ResponseDataModel<string> CancelSimOrder([FromBody] int id)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult CancelSimOrder([FromBody] int id)
         {
-            return _simOrderRepository.UpdateStatusOrder(
-                Commons.Enums.StatusOrder.Cancel,
-                id.ToString(),
-                ""
-            );
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+
+            var result = _simOrderRepository.CancelOrderForUser(id, userId);
+            return result.Code == "1" ? Ok(result) : NotFound(result);
         }
 
         [HttpPost("all-orders-list")]
-        public ResponseDataViewModel<SIMOrderViewAPIModel> GetOrdersList([FromBody] Guid userId)
+        [ProducesResponseType(typeof(ResponseDataViewModel<SIMOrderViewAPIModel>), 200)]
+        public IActionResult GetOrdersList()
         {
-            return _simOrderRepository.GetSIMOrderApp(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            return Ok(_simOrderRepository.GetSIMOrderApp(userId));
         }
 
         // GET api/<SIMController>
         [AllowAnonymous]
         [HttpGet("all-network-infos")]
+        [ProducesResponseType(typeof(List<SIMNetworkViewModel>), 200)]
         public List<SIMNetworkViewModel> GetNetworkInfos()
         {
             return _simRepository.GetSIMNetwork();
@@ -279,6 +357,7 @@ namespace WebSIMAPI.Controllers
 
         [AllowAnonymous]
         [HttpGet("all-simtype-infos")]
+        [ProducesResponseType(typeof(List<TypeOfSIMViewModel>), 200)]
         public List<TypeOfSIMViewModel> GetSimTypekInfos()
         {
             return _simRepository.GetTypeOfSIM();
@@ -286,6 +365,7 @@ namespace WebSIMAPI.Controllers
 
         [AllowAnonymous]
         [HttpGet("sim-flash-sale")]
+        [ProducesResponseType(typeof(FlashSaleModel), 200)]
         public FlashSaleModel GetSimFlashSale()
         {
             return _appContentRepository.GetCurentFlashSale();
@@ -293,6 +373,7 @@ namespace WebSIMAPI.Controllers
 
         [AllowAnonymous]
         [HttpGet("sim-sale-on-day")]
+        [ProducesResponseType(typeof(List<SIMViewOnApp>), 200)]
         public List<SIMViewOnApp> GetSimSaleOnDay()
         {
             return _simRepository.GetSIMSaleOnDay();
@@ -300,6 +381,7 @@ namespace WebSIMAPI.Controllers
 
         [AllowAnonymous]
         [HttpGet("sim-last-update")]
+        [ProducesResponseType(typeof(List<SIMViewOnApp>), 200)]
         public List<SIMViewOnApp> GetSimLastUpdate()
         {
             return _simRepository.GetSIMLastUpdate();
@@ -307,6 +389,7 @@ namespace WebSIMAPI.Controllers
 
         [AllowAnonymous]
         [HttpGet("package-of-sim-data")]
+        [ProducesResponseType(typeof(List<ProductTypeModel>), 200)]
         public List<ProductTypeModel> GetProductTypeOfSimData()
         {
             return _simRepository.GetProductTypeOfSimData();
@@ -314,19 +397,23 @@ namespace WebSIMAPI.Controllers
 
         [AllowAnonymous]
         [HttpGet("get-country")]
+        [ProducesResponseType(typeof(List<CountryModels>), 200)]
         public List<CountryModels> GetCountry()
         {
             return _systemConfigRepository.GetCountry().Data;
         }
 
         [HttpPost("sim-of-user")]
-        public SimInfoOfUserModel GetSimInfoOfUser([FromBody] Guid userId)
+        [ProducesResponseType(typeof(SimInfoOfUserModel), 200)]
+        public IActionResult GetSimInfoOfUser()
         {
-            return _simRepository.GetSimInfoOfUser(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            return Ok(_simRepository.GetSimInfoOfUser(userId));
         }
 
         [AllowAnonymous]
         [HttpGet("get-data-sim")]
+        [ProducesResponseType(typeof(List<ProductTypeOfSimData>), 200)]
         public List<ProductTypeOfSimData> GetDataSim()
         {
             return _simOrderRepository.GetListSimData();
@@ -334,6 +421,7 @@ namespace WebSIMAPI.Controllers
 
         [AllowAnonymous]
         [HttpGet("get-tourist-sim")]
+        [ProducesResponseType(typeof(List<ProductTypeOfSimData>), 200)]
         public List<ProductTypeOfSimData> GetTouristSim()
         {
             return _simOrderRepository.GetListTouristSim();

@@ -15,6 +15,18 @@ namespace EFCoreMySQL.DataContext
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            modelBuilder.Entity<AuthSession>(entity =>
+            {
+                entity.ToTable("AuthSessions");
+                entity.HasKey(x => x.Id);
+                entity.Property(x => x.Id).UseCollation("ascii_general_ci");
+                entity.Property(x => x.UserId).UseCollation("ascii_general_ci");
+                entity.HasIndex(x => x.TokenHash).IsUnique();
+                entity.HasIndex(x => new { x.UserId, x.ClientType });
+                entity.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+                entity.Property(x => x.ClientType).HasMaxLength(16).IsRequired();
+                entity.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
             //Configure Identity User, Role
             modelBuilder.Entity<IdentityUserClaim<Guid>>().ToTable("AppUserClaims");
             modelBuilder
@@ -130,6 +142,7 @@ namespace EFCoreMySQL.DataContext
         public DbSet<AuctionUserBidding> AuctionUserBiddings { set; get; }
 
         // System
+        public DbSet<AuthSession> AuthSessions { set; get; }
         public DbSet<AppRole> Roles { set; get; }
         public DbSet<AppRoleGroup> RoleGroups { set; get; }
         public DbSet<AppUser> Users { set; get; }

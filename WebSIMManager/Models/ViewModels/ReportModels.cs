@@ -86,6 +86,8 @@ namespace Models.ViewModels
         public double? SIMPriceOfAgent { get; set; }
         public string? SIMSeriaNumber { get; set; }
         public string? Description { get; set; }
+        [NotMapped]
+        public DateTime? UpdateTime { get; set; }
         public int NextID { get; set; }
         public int TotalCount { get; set; }
     }

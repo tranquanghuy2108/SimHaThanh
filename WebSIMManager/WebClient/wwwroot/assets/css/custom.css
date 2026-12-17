@@ -35,6 +35,60 @@
     background-color: #e14021;
 }
 
+.menu-top .navbar > ul {
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.menu-top .navbar > ul > li > a {
+    padding: 10px 12px;
+    font-size: 14px;
+}
+
+.vina-home-cta {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 20px 24px;
+    border-radius: 18px;
+    background: #fff1ec;
+    color: #303038;
+}
+
+.vina-home-cta-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 15px;
+    background: #fff;
+    color: #e64020;
+    font-size: 27px;
+}
+
+.vina-home-cta-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; }
+.vina-home-cta-copy strong { font-size: 19px; }
+.vina-home-cta-copy span { color: #666b74; }
+.vina-home-cta-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 18px;
+    border-radius: 11px;
+    background: #e64020;
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.vina-home-cta-link:hover { background: #c92e12; color: #fff; }
+
+@media (max-width: 700px) {
+    .vina-home-cta { flex-wrap: wrap; padding: 18px; }
+    .vina-home-cta-link { width: 100%; justify-content: center; }
+}
+
 .block-head {
     position: relative;
     background: #d9232d;

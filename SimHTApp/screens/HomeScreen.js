@@ -1,5 +1,4 @@
-import { React, useEffect, useContext, useState, useCallback } from "react";
-import { useFocusEffect } from "@react-navigation/native";
+import { React, useEffect, useContext, useState } from "react";
 import {
   Dimensions,
   ScrollView,
@@ -28,7 +27,6 @@ import SpecialSim from "../customComponents/SpecialSim";
 import { AppConst } from "../constants/AppConst";
 import { HomeContext } from "../context/HomeContext";
 import LoadingScreen from "./LoadingScreen";
-import SignInScreen from "../SendBirdComponents/SendBirdSignIn";
 import { AuthContext } from "../context/AuthContext";
 import { Badge } from "react-native-elements";
 import { SetLoadingContext } from "../context/SetLoadingContext";
@@ -81,17 +79,10 @@ const HomeScreen = ({ navigation }) => {
   const { isAuthenticated, requireLogin } = useLoginRequired();
   const { ClearSearchFilters } = useContext(SearchContext);
 
-  useFocusEffect(
-    useCallback(() => {
-      console.log("LOG Active Screen : HomeScreen");
-      return () => {
-        // Optional: Add cleanup logic here if needed when the screen loses focus
-      };
-    }, []),
-  );
-  const { userInfos } = useContext(AuthContext);
+  const { userInfos, userToken } = useContext(AuthContext);
+  const userId = userInfos?.id;
   const { RegisterNotification } = useContext(BarNotificationContext);
-  const { isLoading } = useContext(SetLoadingContext);
+  const { isLoading, SetLoading } = useContext(SetLoadingContext);
   const { flashSaleData } = useContext(HomeContext);
   const {
     GetFlashSale,
@@ -104,8 +95,12 @@ const HomeScreen = ({ navigation }) => {
   const { GetMyNotifications, notificationDatas } = useContext(
     NotificationMailContext,
   );
-  const { GetUnreadMessageCount, unReadMessageCount, RegisterChatReceiver } =
-    useContext(SendBirdContext);
+  const {
+    GetUnreadMessageCount,
+    unReadMessageCount,
+    ConnectChatReceiver,
+    DisconnectChatReceiver,
+  } = useContext(SendBirdContext);
 
   const {
     isCollabPopUpVisible,
@@ -114,7 +109,7 @@ const HomeScreen = ({ navigation }) => {
   } = useContext(BottomTabContext);
 
   const { GetInstallmentConfig } = useContext(InstallmentContext);
-  const { GetConfigData, GetBankInfo } = useContext(AuthContext);
+  const { GetBankInfo } = useContext(AuthContext);
   const { GetCountry } = useContext(SimDataContext);
   const { GetMoneyEscrow } = useContext(EscrowWalletContext);
   const handleSearchtFocus = () => {
@@ -123,10 +118,6 @@ const HomeScreen = ({ navigation }) => {
       screenParam: AppConst.SearchFrameConst.IS_HOMESEARCH,
     });
   };
-  SignInScreen(
-    isAuthenticated ? userInfos?.id : null,
-    isAuthenticated ? userInfos?.fullName : null,
-  ); //SendbirdSignIn
   const SearchButton = () => {
     return (
       <TouchableOpacity
@@ -152,18 +143,21 @@ const HomeScreen = ({ navigation }) => {
     );
   };
   useEffect(() => {
-    console.log("Active Screen  : HomeScreen");
-    RegisterNotification();
+    const unregisterNotifications = RegisterNotification();
     GetCountry();
+    return unregisterNotifications;
+  }, []);
 
+  useEffect(() => {
     if (!isAuthenticated) {
+      DisconnectChatReceiver();
+      SetLoading(false);
       return;
     }
 
     GetInstallmentConfig();
-    GetConfigData();
     GetBankInfo();
-    RegisterChatReceiver();
+    ConnectChatReceiver();
     const notificationInterval = setInterval(GetMyNotifications, 15000);
     const unreadMessageInterval = setInterval(GetUnreadMessageCount, 10000);
     const escrowInterval = setInterval(GetMoneyEscrow, 5000);
@@ -173,7 +167,7 @@ const HomeScreen = ({ navigation }) => {
       clearInterval(unreadMessageInterval);
       clearInterval(escrowInterval);
     };
-  }, [isAuthenticated, userInfos]);
+  }, [isAuthenticated, userId, userToken]);
 
   useEffect(() => {
     const backgroundRequest = { suppressLoading: true };

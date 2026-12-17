@@ -1,10 +1,11 @@
 import React, { useContext, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, TextInput, ToastAndroid } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, TextInput } from 'react-native';
 import { responsiveFontSize, responsiveHeight, responsiveScreenHeight, responsiveScreenWidth } from 'react-native-responsive-dimensions';
 import { BottomTabContext } from '../context/BottomTabContext';
 import { CollaboratorContext } from '../context/CollaboratorContext';
 import { argonTheme } from '../constants';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { showAppMessage } from "../utils/showAppMessage";
 
 const EnterCodeCollabPopup = ({ onClose }) => {
     const { toggleEnterCodeCollabPopUp } = useContext(BottomTabContext);
@@ -26,11 +27,7 @@ const EnterCodeCollabPopup = ({ onClose }) => {
             toggleEnterCodeCollabPopUp();
         }
         else {
-            ToastAndroid.showWithGravity(
-                'Vui Lòng Kiểm Tra Mã Yêu Cầu!',
-                ToastAndroid.SHORT,
-                ToastAndroid.BOTTOM,
-            );
+            showAppMessage('Vui Lòng Kiểm Tra Mã Yêu Cầu!');
         }
 
 

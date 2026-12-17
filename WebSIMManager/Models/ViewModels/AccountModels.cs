@@ -102,8 +102,17 @@ namespace Models.ViewModels
 		[Compare("Password", ErrorMessage = "Nhập lại mật khẩu không đúng")]
 		[DataType(DataType.Password)]
 		public string RePassword { get; set; }
-		public int GroupId { get; set; }
-		public bool? IsStaff { get; set; }
+	}
+	public class UserMobileUpdateRequest
+	{
+		[Required(ErrorMessage = "Bạn chưa nhập tên đầy đủ.")]
+		public string FullName { get; set; }
+		[EmailAddress(ErrorMessage = "Địa chỉ email không hợp lệ")]
+		public string? Email { get; set; }
+		public string? Address { get; set; }
+		public string? Avatar { get; set; }
+		public string? Website { get; set; }
+		public string? Remark { get; set; }
 	}
 	public class UserViewModel
 	{
@@ -154,8 +163,11 @@ namespace Models.ViewModels
 		public string Role { get; set; }
 		public string Remark { get; set; }
 		public string Token { get; set; }
+        public string? RefreshToken { get; set; }
+        public DateTime? AccessTokenExpiresUtc { get; set; }
 		public bool IsStaff { get; set; }
 		public bool IsAgent { get; set; }
+		public bool IsConsignmentAgent { get; set; }
 		public int? AgentID { get; set; }
         public string? AgentName { get; set; }
         public List<DiscountModel>? Discount { get; set; }

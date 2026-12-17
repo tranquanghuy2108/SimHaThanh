@@ -1,4 +1,5 @@
 ﻿using Commons.Enums;
+using Commons.Helper;
 using EFCoreMySQL.DataContext;
 using EFCoreMySQL.EntityModels;
 using Models.Requests;
@@ -217,10 +218,10 @@ namespace Repositories.Implement
             Guid userId
         )
         {
-            var ids = cashBookids.Split(',');
+            var ids = NumericIdList.Parse(cashBookids);
             var dataEntity = _context
                 .CashBooks.Where(x =>
-                    ids.Contains(x.Id.ToString()) && x.approvedStatus == ApprovedStatus.Waiting
+                    ids.Contains(x.Id) && x.approvedStatus == ApprovedStatus.Waiting
                 )
                 .ToList();
             if (dataEntity.Count == 0)

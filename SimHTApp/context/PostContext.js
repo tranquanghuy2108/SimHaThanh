@@ -7,23 +7,22 @@ import { validateUserGeneratedText } from "../utils/contentModeration";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   Alert,
-  ToastAndroid,
 } from "react-native";
+import { showAppMessage } from "../utils/showAppMessage";
 const PostContext = createContext();
 
 const PostProvider = ({ children }) => {
 
   const { userToken, userInfos } = useContext(AuthContext);
-  const [postDatas, SetPostDatas] = useState(null);
+  const [postDatas, SetPostDatas] = useState(/** @type {import("../models/api").PostViewModel[] | null} */ (null));
   const [isHitPost, SetHit] = useState(false);
-
-  const [imageDatas, SetImageDatas] = useState([]);
+  const [imageDatas, SetImageDatas] = useState(/** @type {import("../models/api").PostImageViewModel[]} */ ([]));
   const { SetLoading } = useContext(SetLoadingContext);
-  const [commentDatas, SetCommentData] = useState([]);
-  const [commentCountDatas, SetCommentCountState] = useState([]);
+  const [commentDatas, SetCommentData] = useState(/** @type {import("../models/api").PostCommentViewModel[]} */ ([]));
+  const [commentCountDatas, SetCommentCountState] = useState(/** @type {import("../models/api").CommentCountViewModel[]} */ ([]));
   const [replyComment, SetReplyCommentData] = useState(null);
   const [isReloadPost, SetReloadPost] = useState(false);
-  const [postLikeDatas, SetPostLikeDatasState] = useState([]);
+  const [postLikeDatas, SetPostLikeDatasState] = useState(/** @type {import("../models/api").PostLikeViewModel[]} */ ([]));
 
   const [isLoadComment, SetLoadCommentState] = useState(false);
   const [blockedUserIds, setBlockedUserIds] = useState([]);
@@ -84,11 +83,7 @@ const PostProvider = ({ children }) => {
         });
 
       await GetPosts(1, 50);
-      ToastAndroid.showWithGravity(
-        'Bài Post đang được đăng!',
-        ToastAndroid.SHORT,
-        ToastAndroid.BOTTOM,
-      );
+      showAppMessage('Bài Post đang được đăng!');
       return true;
     } catch (error) {
       return false;
@@ -191,11 +186,7 @@ const PostProvider = ({ children }) => {
           'Authorization': 'Bearer ' + userToken
         },
       }).then((response) => {
-        ToastAndroid.showWithGravity(
-          'Bình luận đã được gửi!',
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage('Bình luận đã được gửi!');
         GetPostCommentCount(postID);
         GetPostComments(postID, parentCommentID, 1, 50);
         SetLoading(false);
@@ -347,11 +338,7 @@ const PostProvider = ({ children }) => {
           'Authorization': 'Bearer ' + userToken
         },
       }).then((response) => {
-        ToastAndroid.showWithGravity(
-          'Like Post thành công!',
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage('Like Post thành công!');
         return true;
 
       }).catch((error) => {
@@ -373,11 +360,7 @@ const PostProvider = ({ children }) => {
           'Authorization': 'Bearer ' + userToken
         },
       }).then((response) => {
-        ToastAndroid.showWithGravity(
-          'Bỏ Like thành công!',
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage('Bỏ Like thành công!');
         return true;
 
       }).catch((error) => {

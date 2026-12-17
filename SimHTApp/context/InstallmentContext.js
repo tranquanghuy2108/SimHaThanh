@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext } from "react";
+import React, { createContext, useState, useContext, useEffect } from "react";
 import axios from "axios";
 import Config from "../constants/Config";
 import { AuthContext } from "./AuthContext";
@@ -10,11 +10,15 @@ const InstallmentProvider = ({ children }) => {
   const { userInfos, userToken } = useContext(AuthContext);
 
   const { SetLoading } = useContext(SetLoadingContext);
+ const [installmentConfig,SetInstallmentConfigState] = useState(/** @type {import("../models/api").InstallmentSimConfigModel | null} */ (null));
+ const [installmentDatas,SetInstallmentDatas] = useState(/** @type {import("../models/api").InstallmentSimViewModel[] | null} */ (null));
 
-
- const [installmentConfig,SetInstallmentConfigState] = useState(null);
-
- const [installmentDatas,SetInstallmentDatas] = useState(null);
+  useEffect(() => {
+    if (!userToken) {
+      SetInstallmentConfigState(null);
+      SetInstallmentDatas(null);
+    }
+  }, [userToken]);
 
   const GetInstallmentConfig = () => {
 

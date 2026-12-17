@@ -63,6 +63,7 @@ const ChatModerationModal = ({ visible, channel, currentUser, sdk, userToken, on
       await Promise.all([
         channel.reportUser(targetUser, 'harassing', 'Người dùng báo cáo hành vi hoặc nội dung không phù hợp trong cuộc trò chuyện.'),
         notifyModerationTeam({
+          sdk,
           reporterUserId: currentUser.userId,
           source: 'Cuộc trò chuyện',
           targetUserId: targetUser.userId,

@@ -3,9 +3,9 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  createNavigationContainerRef,
   NavigationContainer,
 } from "@react-navigation/native";
+import { navigationRef } from "./navigationRef";
 import HomeScreen from "../screens/HomeScreen";
 import LoginScreen from "../screens/LoginScreen";
 import RegisterScreen from "../screens/RegisterScreen";
@@ -15,7 +15,6 @@ import ChangePassword from "../screens/ChangePassword";
 import { argonTheme } from "../constants";
 import { AppConst } from "../constants/AppConst";
 import { Image, Text, TouchableOpacity, View } from "react-native";
-import { Badge } from "react-native-elements";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import {
   LoginRequiredProvider,
@@ -73,7 +72,6 @@ import { createDrawerNavigator } from "@react-navigation/drawer";
 //Bottom Tab Init
 const BottomTab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
-const navigationRef = createNavigationContainerRef();
 
 const Drawer = createDrawerNavigator();
 
@@ -594,8 +592,7 @@ const AuctionFilterStack = () => {
 
 const BottomStack = () => {
   const insets = useSafeAreaInsets();
-  const { GetUnreadMessageCount, unReadMessageCount, RegisterChatReceiver } =
-    useContext(SendBirdContext);
+  const { unReadMessageCount } = useContext(SendBirdContext);
   const { requireLogin } = useLoginRequired();
 
   const protectedTabListeners = {
@@ -667,14 +664,20 @@ const BottomStack = () => {
                   tintColor={fillColor}
                   resizeMode="contain"
                 />
-                {iconImg == AppConst.IconConst.ICON_CHAT &&
+                {rn === AppConst.ScreenConst.CHAT_SCREEN &&
                 unReadMessageCount > 0 ? (
-                  <Badge
-                    status="error"
-                    containerStyle={{
+                  <View
+                    accessibilityLabel="Có tin nhắn chưa đọc"
+                    style={{
                       position: "absolute",
-                      top: -2,
-                      right: -2,
+                      top: -1,
+                      right: -1,
+                      width: 9,
+                      height: 9,
+                      borderRadius: 5,
+                      backgroundColor: argonTheme.COLORS.ERROR,
+                      borderWidth: 1,
+                      borderColor: "white",
                     }}
                   />
                 ) : null}
@@ -741,7 +744,7 @@ const NativeStack = () => {
         component={PolicyScreeen}
         options={{
           headerShown: false,
-          title: "Chính sách & điều khoản",
+          title: "Chính sách quyền riêng tư & Điều khoản sử dụng",
           headerStyle: { backgroundColor: argonTheme.COLORS.ERROR },
           headerTintColor: "white",
         }}

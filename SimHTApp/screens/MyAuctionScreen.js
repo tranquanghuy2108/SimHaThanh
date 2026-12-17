@@ -15,7 +15,7 @@ import {
   TextInput,
   StyleSheet,
   SafeAreaView,
-  ToastAndroid,
+  ActivityIndicator,
   StatusBar,
 } from "react-native";
 import { AppConst } from "../constants/AppConst";
@@ -29,6 +29,7 @@ import {
 } from "react-native-responsive-dimensions";
 
 import { AutionContext } from "../context/AutionContext";
+import { AuthContext } from "../context/AuthContext";
 
 const AutionScreen = (props) => {
   useFocusEffect(
@@ -40,13 +41,25 @@ const AutionScreen = (props) => {
     }, []),
   );
   const { myAuctionData, GetMyAuction } = useContext(AutionContext);
+  const { userInfos } = useContext(AuthContext);
   const [activeButton, setActiveButton] = useState("");
+  const [isMyAuctionLoading, setIsMyAuctionLoading] = useState(false);
+  const [myAuctionError, setMyAuctionError] = useState(false);
   const handleButtonPress = (buttonName) => {
     setActiveButton(buttonName);
   };
+
+  const loadMyAuctions = async () => {
+    setIsMyAuctionLoading(true);
+    setMyAuctionError(false);
+    const success = await GetMyAuction();
+    setMyAuctionError(!success);
+    setIsMyAuctionLoading(false);
+  };
+
   useEffect(() => {
     handleButtonPress("all");
-    GetMyAuction();
+    loadMyAuctions();
   }, []);
   const Body = () => {
     return (
@@ -82,7 +95,7 @@ const AutionScreen = (props) => {
         className="flex-1 ml-7"
         onPress={() => {
           handleButtonPress("all");
-          GetMyAuction();
+          loadMyAuctions();
         }}
       >
         <Text
@@ -104,7 +117,10 @@ const AutionScreen = (props) => {
           activeButton === "Aucting" && styles2.activeButton,
         ]}
         className="flex-1 ml-7"
-        onPress={() => {}}
+        onPress={() => {
+          handleButtonPress("Aucting");
+          loadMyAuctions();
+        }}
       >
         <Text
           style={[
@@ -386,34 +402,54 @@ const AutionScreen = (props) => {
   };
 
   const AllAuctionContent = () => {
-    return (
-      myAuctionData && (
-        <ScrollView
-          className=""
-          showsVerticalScrollIndicator={false}
-          showsHorizontalScrollIndicator={false}
-        >
-          {myAuctionData.map((item) => {
-            return <AuctionCard data={item} />;
-          })}
-        </ScrollView>
-      )
-    );
+    return <AuctionList data={myAuctionData || []} />;
   };
 
   const AuctingContent = () => {
+    const successfulAuctions = (myAuctionData || []).filter(
+      (item) =>
+        item.biddingWin?.userId != null &&
+        String(item.biddingWin.userId) === String(userInfos?.id),
+    );
+    return <AuctionList data={successfulAuctions} emptyMessage="Bạn chưa thắng phiên đấu giá nào." />;
+  };
+
+  const AuctionList = ({ data, emptyMessage = "Bạn chưa tham gia phiên đấu giá nào." }) => {
+    if (isMyAuctionLoading) {
+      return (
+        <View style={styles2.stateContainer}>
+          <ActivityIndicator size="large" color={argonTheme.COLORS.ERROR} />
+          <Text style={styles2.stateText}>Đang tải danh sách đấu giá...</Text>
+        </View>
+      );
+    }
+
+    if (myAuctionError) {
+      return (
+        <View style={styles2.stateContainer}>
+          <Text style={styles2.errorText}>Không tải được danh sách đấu giá.</Text>
+          <TouchableOpacity onPress={loadMyAuctions} style={styles2.retryButton}>
+            <Text style={styles2.retryText}>Thử lại</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    if (!data.length) {
+      return (
+        <View style={styles2.stateContainer}>
+          <Text style={styles2.stateText}>{emptyMessage}</Text>
+        </View>
+      );
+    }
+
     return (
-      myAuctionData && (
-        <ScrollView
-          className=""
-          showsVerticalScrollIndicator={false}
-          showsHorizontalScrollIndicator={false}
-        >
-          {myAuctionData.map((item) => {
-            return <AuctionCard data={item} />;
-          })}
-        </ScrollView>
-      )
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+      >
+        {data.map((item) => <AuctionCard key={item.id} data={item} />)}
+      </ScrollView>
     );
   };
 
@@ -515,6 +551,33 @@ const styles = StyleSheet.create({
   },
 });
 const styles2 = StyleSheet.create({
+  stateContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+    paddingVertical: 28,
+  },
+  stateText: {
+    color: "#555",
+    fontSize: responsiveFontSize(1.8),
+    textAlign: "center",
+  },
+  errorText: {
+    color: argonTheme.COLORS.ERROR,
+    fontSize: responsiveFontSize(1.8),
+    textAlign: "center",
+  },
+  retryButton: {
+    marginTop: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+    borderRadius: 6,
+    backgroundColor: argonTheme.COLORS.ERROR,
+  },
+  retryText: {
+    color: "white",
+    fontWeight: "bold",
+  },
   button: {
     padding: 10,
     backgroundColor: "transparent",

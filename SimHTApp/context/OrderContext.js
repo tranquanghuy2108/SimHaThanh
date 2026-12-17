@@ -1,5 +1,5 @@
 
-import React, { createContext, useState,useContext } from "react";
+import React, { createContext, useState,useContext, useEffect } from "react";
 import axios from "axios";
 import Config from "../constants/Config";
 import { AuthContext } from "./AuthContext";
@@ -12,11 +12,18 @@ const OrderProvider = ({children})=>
 {
 
     const {userToken,userInfos} = useContext(AuthContext);
-    const [orderDatas,GetAllOrderDatas] = useState(null);
+    const [orderDatas,GetAllOrderDatas] = useState(/** @type {import("../models/api").SIMOrderViewAPIModel[] | null} */ (null));
     const [orderSimDatas,GetOrderSimDatas] = useState(null);
     const {SetLoading} = useContext(SetLoadingContext);
 
-    const CreateOrder = (
+    useEffect(() => {
+      if (!userToken) {
+        GetAllOrderDatas(null);
+        GetOrderSimDatas(null);
+      }
+    }, [userToken]);
+
+    const CreateOrder = async (
       payMode,
       simID,
       simPrice,
@@ -27,41 +34,57 @@ const OrderProvider = ({children})=>
       note,
       orderPrice,
       buyEsim = false,
-      installmentPeriod,
-      dateOfPayment,
-      endDateInstallment,
-      downPayment,
-      totalInstallPayment,
-      monthlyInstallmentPayment,
-      interestRate,
+      installmentPeriod = 0,
+      dateOfPayment = 0,
+      endDateInstallment = new Date(),
+      downPayment = 0,
+      totalInstallPayment = 0,
+      monthlyInstallmentPayment = 0,
+      interestRate = 0,
     ) => {
-        axios.post(Config.BASE_URL+'/api/sim/create-order', 
+        SetLoading(true);
+        try {
+          const numericSimId = Number(simID);
+          if (!Number.isSafeInteger(numericSimId) || numericSimId <= 0) {
+            throw new Error("Thông tin SIM không hợp lệ. Vui lòng chọn lại SIM.");
+          }
+          const amounts = [simPrice, orderPrice, discount, installmentPeriod,
+            dateOfPayment, downPayment, totalInstallPayment, monthlyInstallmentPayment, interestRate];
+          if (amounts.some((value) => value == null || value === "" || !Number.isFinite(Number(value)) || Number(value) < 0)) {
+            throw new Error("Thông tin giá hoặc trả góp không hợp lệ. Vui lòng kiểm tra lại.");
+          }
+          const response = await axios.post(Config.BASE_URL+'/api/sim/create-order',
         {
               "id": 0,
               "userId": userInfos.id,
-              "simIds": simID,
-              "priceOrder": orderPrice,
-              "priceOfSim": simPrice,
-              "buyEsim": buyEsim,
-              "discount": discount,
+              "simInOrders": [{
+                "simId": numericSimId,
+                "usingEsim": buyEsim,
+                "simPrice": Number(simPrice),
+              }],
+              "priceOrder": Number(orderPrice),
+              "priceOfSim": Number(simPrice),
+              "typePriceSimOrder": 0,
+              "discount": Number(discount),
               "simEmbryoFee": 0,
               "simServiceFee": 0,
               "name": name,
               "phoneNum": phoneNumber,
               "userBuyId": userInfos.id,
               "address": address,
+              "contactId": 0,
               "pic": "c09b6c9b-3405-4abb-b39f-2faa705226d8",
               "note": note,
               "status": 0,
-              "paymentType": payMode,
+              "paymentType": Number(payMode),
               "updateBy": userInfos.id,
-              "installmentPeriod": installmentPeriod,
-              "dateOfPayment": dateOfPayment,
-              "installmentEndDate": endDateInstallment,
-              "downPayment": downPayment,
-              "installmentPayment": totalInstallPayment,
-              "monthlyInstallmentPayment": monthlyInstallmentPayment,
-              "interestRate": interestRate
+              "installmentPeriod": Number(installmentPeriod),
+              "dateOfPayment": Number(dateOfPayment),
+              "installmentEndDate": new Date(endDateInstallment).toISOString(),
+              "downPayment": Number(downPayment),
+              "installmentPayment": Number(totalInstallPayment),
+              "monthlyInstallmentPayment": Number(monthlyInstallmentPayment),
+              "interestRate": Number(interestRate)
         },
         {
           headers: {
@@ -69,7 +92,10 @@ const OrderProvider = ({children})=>
             'Content-Type': 'application/json',
             'Authorization': 'Bearer ' + userToken
           },
-        }).then((response) => {
+        });
+          if (response.data?.code != null && String(response.data.code) !== "1") {
+            throw new Error(response.data.message || "Không thể tạo đơn hàng. Vui lòng thử lại.");
+          }
           GetAllOrder();
           Alert.alert(
             'Mua hàng thành công',
@@ -79,21 +105,20 @@ const OrderProvider = ({children})=>
             ],
             { cancelable: false }
           );
-          SetLoading(false);
           return true;
-        }).catch((error) => { 
+        } catch (error) {
           Alert.alert(
             'Mua hàng thất bại',
-            'Có lỗi xảy ra. Vui lòng thử lại!',
+            error.response?.data?.message || error.message || 'Có lỗi xảy ra. Vui lòng thử lại!',
             [
               { text: 'OK', onPress: () => console.log('Đóng thông báo') }
             ],
             { cancelable: false }
           );
-          console.error("CreateSimDataOrder Err: " + error);
-          SetLoading(false);
           return false;
-        });
+        } finally {
+          SetLoading(false);
+        }
       }
       
     const CreateSimDataOrder = (productTypeId, amount, buyEsim, name, phoneNumber, address, note, orderPrice, payMode) => { 

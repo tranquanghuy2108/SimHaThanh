@@ -18,11 +18,11 @@ import {
   Text,
   ScrollView,
   TextInput,
-  ToastAndroid,
 } from "react-native";
 import Config from "../constants/Config";
 import { AuthContext } from "../context/AuthContext";
 import { EscrowWalletContext } from "../context/EscrowWalletContext";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const ConvertCurrency = (numberString) => {
   const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
@@ -132,11 +132,7 @@ const EscrowWalletPopScreen = (props) => {
       ReverseCurrencyNumber(money) != ""
     ) {
       if (parseInt(ReverseCurrencyNumber(money)) > parseInt(moneyEscrowData)) {
-        ToastAndroid.showWithGravity(
-          "Số tiền rút phải bé hơn số tiền có trong ví!",
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage("Số tiền rút phải bé hơn số tiền có trong ví!");
       } else {
         var description = `
           NGÂN HÀNG: ${bankName},
@@ -182,17 +178,9 @@ const EscrowWalletPopScreen = (props) => {
 
       if (missingFields.length === 0) {
       } else if (missingFields.length === 5) {
-        ToastAndroid.showWithGravity(
-          "Vui lòng kiểm tra Thông Tin!",
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage("Vui lòng kiểm tra Thông Tin!");
       } else {
-        ToastAndroid.showWithGravity(
-          "Vui lòng kiểm tra " + missingFields.join(", ") + " !",
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage("Vui lòng kiểm tra " + missingFields.join(", ") + " !");
       }
     }
   };

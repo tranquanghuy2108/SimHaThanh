@@ -15,23 +15,21 @@ import {
   Image,
   StatusBar,
   TouchableWithoutFeedback,
-  ToastAndroid,
   Text,
   Animated,
-  Platform,
   PanResponder,
   Alert,
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import Config from "../constants/Config";
-import SendBird from "sendbird";
+import { useSendbirdChat } from "@sendbird/uikit-react-native";
 // Argon themed components
 import { argonTheme } from "../constants";
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 import { AuthContext } from "../context/AuthContext";
+import { getOrCreateSupportChannel, sendChannelMessage } from "../utils/sendbirdSupport";
 import { OrderContext } from "../context/OrderContext";
 import { Dropdown } from "react-native-element-dropdown";
 import { InstallmentContext } from "../context/InstallmentContext";
@@ -47,6 +45,7 @@ import {
 } from "react-native-responsive-dimensions";
 import { AppConst } from "../constants/AppConst";
 import { el } from "date-fns/locale";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const netWorkNames = [
   { name: "Viettel", id: 1, image: require("../assets/imgs/icon_viettel.png") },
@@ -69,25 +68,15 @@ const netWorkNames = [
   { name: "iTel", id: 6, image: require("../assets/imgs/icon_itel.png") },
 ];
 
-const showMessage = (message) => {
-  if (Platform.OS === "android") {
-    ToastAndroid.showWithGravity(
-      message,
-      ToastAndroid.SHORT,
-      ToastAndroid.BOTTOM,
-    );
-    return;
-  }
-
-  Alert.alert("Thông báo", message);
-};
+const showMessage = (message) => showAppMessage(message);
 
 const PurchaseSimDataScreen = ({ navigation, route }) => {
   const { height } = useWindowDimensions();
   const { userInfos, userInfoData } = useContext(AuthContext);
   const { GetUserInfo } = useContext(AuthContext);
   const { CreateSimDataOrder } = useContext(OrderContext);
-  const { configData, GetConfigData } = useContext(AuthContext);
+  const { configData } = useContext(AuthContext);
+  const { sdk } = useSendbirdChat();
   const ConvertCurrency = (numberString) => {
     const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
       style: "currency",
@@ -249,42 +238,20 @@ const PurchaseSimDataScreen = ({ navigation, route }) => {
     SetPayMode(orderType);
     handlePress();
   };
-  const ChatToSupport = () => {
-    const sb = new SendBird({ appId: Config.SEND_BIRD_APP_ID });
-    sb.connect(userInfos.id, (user, error) => {
-      if (error) {
-        console.error("Error connecting to Sendbird:", error);
-      } else {
-        var userId1 = userInfos.id;
-        var userId2 = Config.SEND_BIRD_SUPPORT_ID;
-        const params = new sb.GroupChannelParams();
-        params.isDistinct = true; // Tạo một kênh duy nhất cho hai người dùng
-        params.addUserIds([userId1, userId2]);
-
-        sb.GroupChannel.createChannel(params, (groupChannel, error) => {
-          if (error) {
-            console.error("Error creating group channel:", error);
-          } else {
-            const channelUrl = groupChannel.url;
-            const message = `Tôi đang quan tâm tình trạng sim data gói ${route.params.simDataParam.packageName}`;
-
-            const params = new sb.UserMessageParams();
-            params.message = message;
-
-            groupChannel.sendUserMessage(params, (userMessage, error) => {
-              if (error) {
-                console.error("Error sending user message:", error);
-              } else {
-                console.log("User message sent successfully:", userMessage);
-                navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
-                  channelUrl: channelUrl,
-                });
-              }
-            });
-          }
-        });
-      }
-    });
+  const ChatToSupport = async () => {
+    try {
+      const channel = await getOrCreateSupportChannel(sdk, userInfos.id);
+      await sendChannelMessage(
+        channel,
+        `Tôi đang quan tâm tình trạng sim data gói ${route.params.simDataParam.packageName}`,
+      );
+      navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
+        channelUrl: channel.url,
+      });
+    } catch (error) {
+      console.error("Error opening Sendbird support chat:", error);
+      Alert.alert("Không thể mở chat", "Vui lòng thử lại sau.");
+    }
   };
 
   const AskSimHandle = async () => {

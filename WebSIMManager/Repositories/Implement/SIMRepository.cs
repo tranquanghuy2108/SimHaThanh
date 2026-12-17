@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Data;
 using System.Drawing;
+using System.Linq.Expressions;
 using System.Numerics;
 using System.Runtime;
 using System.Runtime.CompilerServices;
@@ -804,9 +805,9 @@ namespace Repositories.Implement
 
         public ResponseGetSimInfoInOrderModel GetSIMInOrder(RequestGetSimInfoInOrderModel request)
         {
-            var listSimId = request.simIds.Split(',').ToList();
+            var listSimId = NumericIdList.Parse(request.simIds);
             var simInDebt = _context
-                .SimInfosInOrders.Where(x => listSimId.Contains(x.SimId.ToString()))
+                .SimInfosInOrders.Where(x => listSimId.Contains(x.SimId))
                 .ToList();
             ResponseGetSimInfoInOrderModel result = new();
             if (simInDebt.Count > 0)
@@ -873,9 +874,7 @@ namespace Repositories.Implement
             }
             else
             {
-                var query = _context
-                    .SIMDetails.Where(x => listSimId.Contains(x.Id.ToString()))
-                    .ToList();
+                var query = _context.SIMDetails.Where(x => listSimId.Contains(x.Id)).ToList();
                 var customer = _context.Users.FirstOrDefault(x =>
                     x.Id.ToString() == request.customerId
                 );
@@ -953,10 +952,8 @@ namespace Repositories.Implement
 
         public List<SimInfosInOrderModel> GetSIMInfoInOrder(RequestGetSimInfoInOrderModel request)
         {
-            var listSimId = request.simIds.Split(',').ToList();
-            var query = _context
-                .SIMDetails.Where(x => listSimId.Contains(x.Id.ToString()))
-                .ToList();
+            var listSimId = NumericIdList.Parse(request.simIds);
+            var query = _context.SIMDetails.Where(x => listSimId.Contains(x.Id)).ToList();
             var customer = _context.Users.FirstOrDefault(x =>
                 x.Id.ToString() == request.customerId
             );
@@ -1666,6 +1663,279 @@ namespace Repositories.Implement
             }
         }
 
+        private IQueryable<SIMDetail> GetVisibleSimsForApp(Guid? userId)
+        {
+            var sims = _context
+                .SIMDetails.AsNoTracking()
+                .Where(x =>
+                    !x.IsDelete
+                    && x.status == ApprovedStatus.Approved
+                    && x.SIMNumber != null
+                    && x.SIMNumber != ""
+                );
+
+            if (!userId.HasValue || userId.Value == Guid.Empty)
+                return sims.Where(x => x.IsMySim);
+
+            var user = _context
+                .Users.AsNoTracking()
+                .Where(x => x.Id == userId.Value)
+                .Select(x => new
+                {
+                    x.IsAgent,
+                    x.IsConsignmentAgent,
+                    x.IsStaff,
+                    x.IsActive,
+                })
+                .FirstOrDefault();
+            if (user?.IsActive != true)
+                return sims.Where(x => x.IsMySim);
+
+            if (user.IsAgent || user.IsConsignmentAgent || user.IsStaff)
+                return sims;
+
+            var agentIds = (
+                from member in _context.CollaboratorsGroupUsers
+                join groupInfo in _context.CollaboratorsGroups
+                    on member.CollaboratorsGroupId equals groupInfo.Id
+                where member.UserId == userId.Value
+                select groupInfo.OwnerId
+            )
+                .Distinct()
+                .ToArray();
+            return agentIds.Length > 0
+                ? sims.Where(x => x.Owner.HasValue && agentIds.Contains(x.Owner.Value))
+                : sims.Where(x => x.IsMySim);
+        }
+
+        public List<OwnerOfSimViewModel> SearchOwnerOfSim(SearchOwnerOfSimRequest request)
+        {
+            var number = request.SimNumber?.Replace(".", "").Replace(" ", "").Trim();
+            if (string.IsNullOrEmpty(number))
+                return new();
+
+            var sims = GetVisibleSimsForApp(request.UserId)
+                .Where(x => x.SIMNumber!.Replace(".", "").Replace(" ", "") == number)
+                .OrderBy(x => x.Id)
+                .ToList();
+            if (sims.Count == 0)
+                return new();
+
+            var ownerIds = sims.Where(x => x.Owner.HasValue)
+                .Select(x => x.Owner!.Value)
+                .Distinct()
+                .ToArray();
+            var owners = _context
+                .Users.AsNoTracking()
+                .Where(x => ownerIds.Contains(x.Id))
+                .Select(x => new
+                {
+                    x.Id,
+                    x.FullName,
+                    x.PhoneNumber,
+                    x.Address,
+                    x.CreateTime,
+                })
+                .ToDictionary(x => x.Id);
+            var networkIds = sims.Select(x => x.SIMNetworkId).Distinct().ToArray();
+            var networks = _context
+                .SIMNetworks.AsNoTracking()
+                .Where(x => networkIds.Contains(x.Id))
+                .ToDictionary(x => x.Id, x => x.NetworkName);
+            var productTypeIds = sims.Select(x => x.ProductTypeId).Distinct().ToArray();
+            var productTypes = _context
+                .ProductTypes.AsNoTracking()
+                .Where(x => productTypeIds.Contains(x.Id))
+                .ToDictionary(x => x.Id, x => x.Name);
+            var simIds = sims.Select(x => x.Id).ToArray();
+            var types = (
+                from link in _context.SIMTypes.AsNoTracking()
+                join type in _context.TypeOfSIMs.AsNoTracking() on link.TypeId equals type.Id
+                where simIds.Contains(link.SimId)
+                orderby link.TypeId
+                select new { link.SimId, type.Name }
+            )
+                .ToList()
+                .GroupBy(x => x.SimId)
+                .ToDictionary(x => x.Key, x => string.Join(", ", x.Select(y => y.Name)));
+
+            var result = new List<OwnerOfSimViewModel>(sims.Count);
+            foreach (var sim in sims)
+            {
+                networks.TryGetValue(sim.SIMNetworkId, out var network);
+                productTypes.TryGetValue(sim.ProductTypeId, out var productType);
+                types.TryGetValue(sim.Id, out var simType);
+                var owner =
+                    sim.Owner.HasValue && owners.TryGetValue(sim.Owner.Value, out var found)
+                        ? found
+                        : null;
+                result.Add(
+                    new OwnerOfSimViewModel
+                    {
+                        SimId = sim.Id,
+                        SimNumber = sim.SIMNumber,
+                        RetailPrice = sim.SIMPrice,
+                        AgentPrice = sim.SIMPriceOfAgent,
+                        Network = network,
+                        ProductType = productType,
+                        SimType = simType,
+                        SimUpdatedAt = sim.UpdateTime,
+                        OwnerId = sim.Owner,
+                        OwnerName = owner?.FullName,
+                        OwnerPhoneNumber = owner?.PhoneNumber,
+                        OwnerAddress = owner?.Address,
+                        OwnerCreatedUtc = owner?.CreateTime,
+                    }
+                );
+            }
+            return result;
+        }
+
+        public List<SimOnAppModel> SearchSIMOnApp(SearchSIMRequest request)
+        {
+            var sims = GetVisibleSimsForApp(request.userId);
+
+            var keyword = request.keyword?.Trim();
+            if (!string.IsNullOrEmpty(keyword))
+                sims = sims.Where(x => x.SIMNumber!.Contains(keyword));
+
+            var networkIds = request.networkIds?.Distinct().ToArray();
+            if (networkIds?.Length > 0)
+                sims = sims.Where(x => networkIds.Contains(x.SIMNetworkId));
+            var productTypeIds = request.productTypeIds?.Distinct().ToArray();
+            if (productTypeIds?.Length > 0)
+                sims = sims.Where(x => productTypeIds.Contains(x.ProductTypeId));
+            var simTypeIds = request.simTypeIds?.Distinct().ToArray();
+            if (simTypeIds?.Length > 0)
+                sims = sims.Where(x =>
+                    _context.SIMTypes.Any(t => t.SimId == x.Id && simTypeIds.Contains(t.TypeId))
+                );
+
+            var prefixes =
+                request
+                    .prefixs?.Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(x => x.Trim())
+                    .Distinct()
+                    .ToArray() ?? Array.Empty<string>();
+            if (prefixes.Length > 0)
+            {
+                var parameter = Expression.Parameter(typeof(SIMDetail), "sim");
+                var number = Expression.Property(parameter, nameof(SIMDetail.SIMNumber));
+                var startsWith = typeof(string).GetMethod(
+                    nameof(string.StartsWith),
+                    new[] { typeof(string) }
+                )!;
+                Expression prefixMatch = Expression.Constant(false);
+                foreach (var prefix in prefixes)
+                    prefixMatch = Expression.OrElse(
+                        prefixMatch,
+                        Expression.Call(number, startsWith, Expression.Constant(prefix))
+                    );
+                sims = sims.Where(Expression.Lambda<Func<SIMDetail, bool>>(prefixMatch, parameter));
+            }
+
+            foreach (
+                var avoided in request
+                    .avoidNums?.Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(x => x.Trim())
+                    .Distinct() ?? Enumerable.Empty<string>()
+            )
+            {
+                var blocked = avoided;
+                sims = sims.Where(x => !x.SIMNumber!.Contains(blocked));
+            }
+            if (request.avoidSixNum)
+            {
+                for (var digit = '0'; digit <= '9'; digit++)
+                {
+                    var repeated = new string(digit, 6);
+                    sims = sims.Where(x => !x.SIMNumber!.Contains(repeated));
+                }
+            }
+            if (request.priceFrom > 0)
+                sims = sims.Where(x => x.SIMPrice >= request.priceFrom);
+            if (request.priceTo > 0)
+                sims = sims.Where(x => x.SIMPrice <= request.priceTo);
+
+            // Choose the first eligible inventory row for each number before paging.
+            var firstIdsByNumber = sims.GroupBy(x => x.SIMNumber)
+                .Select(group => group.Min(x => x.Id));
+            var uniqueSims =
+                from sim in _context.SIMDetails.AsNoTracking()
+                join firstId in firstIdsByNumber on sim.Id equals firstId
+                select sim;
+            var totalCount = sims.Select(x => x.SIMNumber).Distinct().Count();
+            var ordered = request.sortBy switch
+            {
+                SortBy.PriceASC => uniqueSims.OrderBy(x => x.SIMPrice).ThenBy(x => x.Id),
+                SortBy.PriceDES => uniqueSims.OrderByDescending(x => x.SIMPrice).ThenBy(x => x.Id),
+                _ => uniqueSims.OrderBy(x => x.Id),
+            };
+            var pageIds = request.isPaged
+                ? ordered
+                    .Skip((request.pageIndex - 1) * request.pageSize)
+                    .Take(request.pageSize)
+                    .Select(x => x.Id)
+                    .ToList()
+                : ordered.Select(x => x.Id).ToList();
+            if (pageIds.Count == 0)
+                return new();
+
+            var pageSims = _context
+                .SIMDetails.AsNoTracking()
+                .Where(x => pageIds.Contains(x.Id))
+                .ToDictionary(x => x.Id);
+            var networkIdsOnPage = pageSims.Values.Select(x => x.SIMNetworkId).Distinct().ToArray();
+            var networks = _context
+                .SIMNetworks.AsNoTracking()
+                .Where(x => networkIdsOnPage.Contains(x.Id))
+                .ToDictionary(x => x.Id, x => x.NetworkName);
+            var productIdsOnPage = pageSims
+                .Values.Select(x => x.ProductTypeId)
+                .Distinct()
+                .ToArray();
+            var products = _context
+                .ProductTypes.AsNoTracking()
+                .Where(x => productIdsOnPage.Contains(x.Id))
+                .ToDictionary(x => x.Id, x => x.Name);
+            var types = (
+                from link in _context.SIMTypes.AsNoTracking()
+                join type in _context.TypeOfSIMs.AsNoTracking() on link.TypeId equals type.Id
+                where pageIds.Contains(link.SimId)
+                select new { link.SimId, type.Name }
+            )
+                .ToList()
+                .GroupBy(x => x.SimId)
+                .ToDictionary(x => x.Key, x => string.Join(", ", x.Select(y => y.Name)));
+
+            var data = new List<SimOnAppModel>(pageIds.Count);
+            foreach (var id in pageIds)
+            {
+                var sim = pageSims[id];
+                networks.TryGetValue(sim.SIMNetworkId, out var network);
+                products.TryGetValue(sim.ProductTypeId, out var product);
+                types.TryGetValue(id, out var simType);
+                data.Add(
+                    new SimOnAppModel
+                    {
+                        Id = id,
+                        SIMNumber = sim.SIMNumber,
+                        Network = network,
+                        ProductType = product,
+                        SIMType = simType,
+                        SIMPrice = sim.SIMPrice,
+                        SIMPriceOfAgent = sim.SIMPriceOfAgent,
+                        SIMSeriaNumber = sim.SIMSeriaNumber,
+                        Description = sim.Description,
+                        TotalCount = totalCount,
+                    }
+                );
+            }
+            for (var i = 0; i < data.Count - 1; i++)
+                data[i].NextID = data[i + 1].Id;
+            return data;
+        }
+
         public List<SimOnAppModel> GetSIMAPI(SearchSIMRequest request)
         {
             try
@@ -1784,6 +2054,186 @@ namespace Repositories.Implement
                 Console.WriteLine("Error: " + ex);
                 return new ResponseDataViewModel<SimOnAppModel>();
             }
+        }
+
+        public List<SimOnAppModel> SearchSimOfAgent(SearchSIMOfAgentOnAppRequest request)
+        {
+            return SearchSimsForApp(request, GetVisibleSimsForApp(request.userId));
+        }
+
+        public List<SimOnAppModel> GetMySims(MySimsRequest request)
+        {
+            var sims = _context
+                .SIMDetails.AsNoTracking()
+                .Where(x =>
+                    !x.IsDelete
+                    && x.Owner == request.userId
+                    && x.SIMNumber != null
+                    && x.SIMNumber != ""
+                );
+
+            if (request.simOnAppStatus == SimOnAppStatus.WaitingApproved)
+                sims = sims.Where(x => x.status == ApprovedStatus.Waiting);
+            else if (request.simOnAppStatus != SimOnAppStatus.All)
+                sims = sims.Where(x => x.status == ApprovedStatus.Approved);
+
+            return SearchSimsForApp(
+                new SearchSIMOfAgentOnAppRequest
+                {
+                    userId = request.userId,
+                    pageIndex = request.pageIndex,
+                    pageSize = request.pageSize,
+                    keyword = request.keyword,
+                    // WaitingApproved refers to SIM approval here, not a pending order.
+                    simOnAppStatus =
+                        request.simOnAppStatus == SimOnAppStatus.WaitingApproved
+                            ? SimOnAppStatus.All
+                            : request.simOnAppStatus,
+                },
+                sims
+            );
+        }
+
+        private List<SimOnAppModel> SearchSimsForApp(
+            SearchSIMOfAgentOnAppRequest request,
+            IQueryable<SIMDetail> sims
+        )
+        {
+            var keyword = request.keyword?.Trim().Replace(" ", "").Replace(".", "");
+            if (!string.IsNullOrEmpty(keyword))
+            {
+                if (keyword.Contains('*'))
+                {
+                    var pattern = keyword
+                        .Replace("\\", "\\\\")
+                        .Replace("%", "\\%")
+                        .Replace("_", "\\_")
+                        .Replace('*', '%');
+                    sims = sims.Where(x =>
+                        EF.Functions.Like(
+                            x.SIMNumber!.Replace(" ", "").Replace(".", ""),
+                            pattern,
+                            "\\"
+                        )
+                    );
+                }
+                else
+                {
+                    sims = sims.Where(x =>
+                        x.SIMNumber!.Replace(" ", "").Replace(".", "").Contains(keyword)
+                    );
+                }
+            }
+
+            if (request.simOnAppStatus.HasValue && request.simOnAppStatus != SimOnAppStatus.All)
+            {
+                var now = DateTime.Now;
+                var pendingIds =
+                    from link in _context.SIMWithOrders
+                    join order in _context.SIMOrders on link.OrderId equals order.Id
+                    where
+                        order.Status == StatusOrder.WaitingApproved
+                        || (order.Status == StatusOrder.Order && order.TimeUnlock > now)
+                    select link.SimId;
+                var soldIds =
+                    from link in _context.SIMWithOrders
+                    join order in _context.SIMOrders on link.OrderId equals order.Id
+                    where
+                        order.Status == StatusOrder.Approved || order.Status == StatusOrder.Success
+                    select link.SimId;
+
+                sims = request.simOnAppStatus switch
+                {
+                    SimOnAppStatus.OnSales => sims.Where(x =>
+                        !pendingIds.Contains(x.Id) && !soldIds.Contains(x.Id)
+                    ),
+                    SimOnAppStatus.WaitingApproved => sims.Where(x => pendingIds.Contains(x.Id)),
+                    SimOnAppStatus.Sold => sims.Where(x => soldIds.Contains(x.Id)),
+                    _ => sims,
+                };
+            }
+
+            // Keep the first eligible inventory row for each normalized SIM number.
+            var firstIdsByNumber = sims.GroupBy(x => x.SIMNumber!.Replace(" ", "").Replace(".", ""))
+                .Select(group => group.Min(x => x.Id));
+            sims =
+                from sim in _context.SIMDetails.AsNoTracking()
+                join firstId in firstIdsByNumber on sim.Id equals firstId
+                select sim;
+
+            var ordered = request.sortBy switch
+            {
+                SortBy.PriceASC => sims.OrderBy(x => x.SIMPrice).ThenBy(x => x.Id),
+                SortBy.PriceDES => sims.OrderByDescending(x => x.SIMPrice).ThenBy(x => x.Id),
+                _ => sims.OrderBy(x => x.Id),
+            };
+            var skipped = (request.pageIndex - 1) * request.pageSize;
+            var pageWithNext = ordered
+                .Skip(skipped)
+                .Take(request.pageSize + 1)
+                .Select(sim => new
+                {
+                    sim.Id,
+                    sim.SIMNumber,
+                    sim.SIMPrice,
+                    sim.SIMPriceOfAgent,
+                    sim.SIMSeriaNumber,
+                    sim.Description,
+                    sim.UpdateTime,
+                    Network = _context
+                        .SIMNetworks.AsNoTracking()
+                        .Where(network => network.Id == sim.SIMNetworkId)
+                        .Select(network => network.NetworkName)
+                        .FirstOrDefault(),
+                    ProductType = _context
+                        .ProductTypes.AsNoTracking()
+                        .Where(product => product.Id == sim.ProductTypeId)
+                        .Select(product => product.Name)
+                        .FirstOrDefault(),
+                })
+                .ToList();
+            if (pageWithNext.Count == 0)
+                return new();
+
+            var hasNextPage = pageWithNext.Count > request.pageSize;
+            var totalCount = hasNextPage ? sims.Count() : skipped + pageWithNext.Count;
+            var nextPageId = hasNextPage ? pageWithNext[request.pageSize].Id : 0;
+            var pageIds = pageWithNext.Take(request.pageSize).Select(x => x.Id).ToArray();
+            var types = (
+                from link in _context.SIMTypes.AsNoTracking()
+                join type in _context.TypeOfSIMs.AsNoTracking() on link.TypeId equals type.Id
+                where pageIds.Contains(link.SimId)
+                orderby link.TypeId
+                select new { link.SimId, type.Name }
+            )
+                .ToList()
+                .GroupBy(x => x.SimId)
+                .ToDictionary(x => x.Key, x => string.Join(", ", x.Select(y => y.Name)));
+
+            var result = new List<SimOnAppModel>(pageIds.Length);
+            for (var i = 0; i < pageIds.Length; i++)
+            {
+                var sim = pageWithNext[i];
+                types.TryGetValue(sim.Id, out var simType);
+                result.Add(
+                    new SimOnAppModel
+                    {
+                        Id = sim.Id,
+                        SIMNumber = sim.SIMNumber,
+                        SIMPrice = sim.SIMPrice,
+                        SIMPriceOfAgent = sim.SIMPriceOfAgent,
+                        Network = sim.Network,
+                        ProductType = sim.ProductType,
+                        SIMType = simType,
+                        SIMSeriaNumber = sim.SIMSeriaNumber,
+                        Description = sim.Description,
+                        UpdateTime = sim.UpdateTime,
+                        TotalCount = totalCount,
+                        NextID = i + 1 < pageIds.Length ? pageIds[i + 1] : nextPageId,
+                    }
+                );
+            }
+            return result;
         }
 
         public List<SimOnAppModel> GetSIMOfAgentOnAppAPI(SearchSIMOfAgentOnAppRequest request)
@@ -2337,238 +2787,228 @@ namespace Repositories.Implement
 
         public AskSimViewModel GetSimInfoForAskSim(string simNumber)
         {
-            try
+            var result = new AskSimViewModel
             {
-                AskSimViewModel askSimView = new();
-                askSimView.priceOrder = 0;
-                askSimView.simIds = "";
-                askSimView.simInfos = new();
-                askSimView.orderCancelInfos = new();
-                askSimView.orderInfos = new();
-                var simInfos = _context
-                    .SIMDetails.Where(x =>
-                        x.SIMNumber.Replace(".", "").Contains(simNumber.Replace(".", ""))
-                    )
-                    .ToList();
-                if (simInfos.Count != 0)
-                {
-                    var simOrders = (
-                        from order in _context.SIMOrders
-                        join swoder in _context.SIMWithOrders on order.Id equals swoder.OrderId
-                        where
-                            simInfos.Select(x => x.Id).ToList().Contains(swoder.SimId)
-                            && (
-                                order.Status != StatusOrder.Cancel
-                                || (
-                                    order.Status == StatusOrder.Order
-                                    && order.TimeUnlock >= DateTime.Now
-                                )
-                            )
-                        select order
-                    ).ToList();
-                    if (simOrders.Count == 0)
-                    {
-                        askSimView.priceOrder =
-                            simInfos[0].SIMPrice
-                            + simInfos.Sum(x => x.SIMEmbryoFee)
-                            + simInfos.Sum(x => x.SIMServiceFee);
-                        askSimView.simIds = string.Join(",", simInfos.Select(x => x.Id).ToList());
-                        int idx = 0;
-                        foreach (var simInfo in simInfos.ToList())
-                        {
-                            idx++;
-                            var network = _context
-                                .SIMNetworks.FirstOrDefault(x => x.Id == simInfo.SIMNetworkId)
-                                ?.NetworkName;
-                            var productType = _context
-                                .ProductTypes.FirstOrDefault(x => x.Id == simInfo.ProductTypeId)
-                                ?.Name;
-                            var owner = _context.Users.FirstOrDefault(x => x.Id == simInfo.Owner);
-                            var simType = (
-                                from t in _context.TypeOfSIMs
-                                join st in _context.SIMTypes on t.Id equals st.TypeId
-                                where st.SimId == simInfo.Id
-                                select t.Name
-                            )
-                                .Distinct()
-                                .ToList();
-                            askSimView.simInfos.Add(
-                                new SIMViewModel()
-                                {
-                                    stt = idx,
-                                    Id = simInfo.Id,
-                                    Number = simInfo.SIMNumber,
-                                    Seria = simInfo.SIMSeriaNumber,
-                                    Price = simInfo.SIMPrice,
-                                    AgentSIMPrice = simInfo.AgentSIMPrice,
-                                    CollaboratorsSIMPrice = simInfo.CollaboratorsSIMPrice,
-                                    Description = simInfo.Description,
-                                    Network = network,
-                                    ProductType = productType,
-                                    Owner = owner?.FullName ?? "",
-                                    OwnerPhoneNumber = owner?.PhoneNumber ?? "",
-                                    Position = simInfo.Position,
-                                    IsMySim = simInfo.IsMySim,
-                                    SIMType = simType,
-                                }
-                            );
-                        }
-                        //Check lịch sử hỏi sim
-                        var simOrderCancels = (
-                            from order in _context.SIMOrders
-                            join swoder in _context.SIMWithOrders on order.Id equals swoder.OrderId
-                            where simInfos.Select(x => x.Id).ToList().Contains(swoder.SimId)
-                            //&& (order.Status != StatusOrder.Cancel || (order.Status == StatusOrder.Order && order.TimeUnlock >= DateTime.Now))
-                            select order
-                        ).ToList();
-                        foreach (var simOrder in simOrderCancels)
-                        {
-                            var payOrderType = "";
-                            switch (simOrder.PayOrderType)
-                            {
-                                case PaymentType.COD:
-                                    payOrderType = "Thanh toán tiền mặt";
-                                    break;
-                                case PaymentType.Online:
-                                    payOrderType = "Thanh toán online";
-                                    break;
-                                case PaymentType.Company:
-                                    payOrderType = "Xuất hóa đơn công ty";
-                                    break;
-                                case PaymentType.Installment:
-                                    payOrderType = "Thanh toán trả góp";
-                                    break;
-                            }
-                            var simWithOrder = _context.SIMWithOrders.Where(x =>
-                                x.OrderId == simOrder.Id
-                            );
-                            var simInOrderInfos = _context
-                                .SIMDetails.Where(x =>
-                                    simWithOrder.Select(x => x.SimId).ToList().Contains(x.Id)
-                                )
-                                .ToList();
-                            var productTypeIds = simInOrderInfos
-                                .Select(x => x.ProductTypeId)
-                                .ToList();
-                            var productTypes = _context
-                                .ProductTypes.Where(x => productTypeIds.Contains(x.Id))
-                                .Select(x => x.Name)
-                                .ToList();
-                            var contact = _context.SupportContacts.FirstOrDefault(x =>
-                                x.Id == simOrder.ContactId
-                            );
-                            var pic = _context.Users.FirstOrDefault(x => x.Id == simOrder.PIC);
-                            askSimView.orderCancelInfos.Add(
-                                new SIMOrderViewModel()
-                                {
-                                    Id = simOrder.Id,
-                                    Address = simOrder.Address,
-                                    seria = string.Join(
-                                        "<br/>",
-                                        simInOrderInfos.Select(x => x.SIMSeriaNumber).ToList()
-                                    ),
-                                    CreateTime = simOrder.CreateTime.ToString("HH:mm dd.MM.yyyy"),
-                                    Name = simOrder.Name,
-                                    Note = simOrder.Note,
-                                    payOrderType = payOrderType,
-                                    PhoneNum = simOrder.PhoneNum,
-                                    PIC = pic?.FullName,
-                                    priceOrder = simOrder.PriceOrder.ToString("#,##0.##"),
-                                    priceOfSim = simOrder.PriceOfSim.ToString("#,##0.##"),
-                                    SIMNumber = string.Join(
-                                        "<br/>",
-                                        simInOrderInfos.Select(x => x.SIMNumber).ToList()
-                                    ),
-                                    Status = Enum.GetName(typeof(StatusOrder), simOrder.Status),
-                                    SimPosition = string.Join(
-                                        "<br/>",
-                                        simInOrderInfos.Select(x => x.Position).ToList()
-                                    ),
-                                    ProductType = string.Join("<br/>", productTypes),
-                                    Contact = contact?.Name ?? "",
-                                }
-                            );
-                        }
-                    }
-                    else
-                    {
-                        foreach (var simOrder in simOrders)
-                        {
-                            var payOrderType = "";
-                            switch (simOrder.PayOrderType)
-                            {
-                                case PaymentType.COD:
-                                    payOrderType = "Thanh toán tiền mặt";
-                                    break;
-                                case PaymentType.Online:
-                                    payOrderType = "Thanh toán online";
-                                    break;
-                                case PaymentType.Company:
-                                    payOrderType = "Xuất hóa đơn công ty";
-                                    break;
-                                case PaymentType.Installment:
-                                    payOrderType = "Thanh toán trả góp";
-                                    break;
-                            }
-                            var simWithOrder = _context.SIMWithOrders.Where(x =>
-                                x.OrderId == simOrder.Id
-                            );
-                            var simInOrderInfos = _context
-                                .SIMDetails.Where(x =>
-                                    simWithOrder.Select(x => x.SimId).ToList().Contains(x.Id)
-                                )
-                                .ToList();
-                            var productTypeIds = simInOrderInfos
-                                .Select(x => x.ProductTypeId)
-                                .ToList();
-                            var productTypes = _context
-                                .ProductTypes.Where(x => productTypeIds.Contains(x.Id))
-                                .Select(x => x.Name)
-                                .ToList();
-                            var contact = _context.SupportContacts.FirstOrDefault(x =>
-                                x.Id == simOrder.ContactId
-                            );
-                            var pic = _context.Users.FirstOrDefault(x => x.Id == simOrder.PIC);
-                            askSimView.orderInfos.Add(
-                                new SIMOrderViewModel()
-                                {
-                                    Id = simOrder.Id,
-                                    Address = simOrder.Address,
-                                    seria = string.Join(
-                                        "<br/>",
-                                        simInOrderInfos.Select(x => x.SIMSeriaNumber).ToList()
-                                    ),
-                                    CreateTime = simOrder.CreateTime.ToString("HH:mm dd.MM.yyyy"),
-                                    Name = simOrder.Name,
-                                    Note = simOrder.Note,
-                                    payOrderType = payOrderType,
-                                    PhoneNum = simOrder.PhoneNum,
-                                    PIC = pic?.FullName,
-                                    priceOrder = simOrder.PriceOrder.ToString("#,##0.##"),
-                                    priceOfSim = simOrder.PriceOfSim.ToString("#,##0.##"),
-                                    SIMNumber = string.Join(
-                                        "<br/>",
-                                        simInOrderInfos.Select(x => x.SIMNumber).ToList()
-                                    ),
-                                    Status = Enum.GetName(typeof(StatusOrder), simOrder.Status),
-                                    SimPosition = string.Join(
-                                        "<br/>",
-                                        simInOrderInfos.Select(x => x.Position).ToList()
-                                    ),
-                                    ProductType = string.Join("<br/>", productTypes),
-                                    Contact = contact?.Name ?? "",
-                                }
-                            );
-                        }
-                    }
-                }
+                simIds = "",
+                simInfos = new List<SIMViewModel>(),
+                orderCancelInfos = new List<SIMOrderViewModel>(),
+                orderInfos = new List<SIMOrderViewModel>(),
+            };
+            if (string.IsNullOrWhiteSpace(simNumber))
+                return result;
 
-                return askSimView;
-            }
-            catch (Exception ex)
+            var number = simNumber.Trim().Replace(".", "").Replace(" ", "");
+            if (number.Length == 0)
+                return result;
+
+            // Giữ cách tìm theo một phần số, nhưng chỉ đọc SIM khớp với đầu vào.
+            var sims = _context
+                .SIMDetails.AsNoTracking()
+                .Where(x =>
+                    x.SIMNumber != null
+                    && x.SIMNumber.Replace(".", "").Replace(" ", "").Contains(number)
+                )
+                .OrderBy(x => x.Id)
+                .ToList();
+            if (sims.Count == 0)
+                return result;
+
+            var simIds = sims.Select(x => x.Id).ToArray();
+            var relatedOrderIds = _context
+                .SIMWithOrders.AsNoTracking()
+                .Where(x => simIds.Contains(x.SimId))
+                .Select(x => x.OrderId)
+                .Distinct()
+                .ToArray();
+            var relatedOrders = _context
+                .SIMOrders.AsNoTracking()
+                .Where(x => relatedOrderIds.Contains(x.Id));
+            // Trước đây điều kiện OR với StatusOrder.Order là thừa:
+            // mọi đơn khác Cancel đều được xem là đang giữ SIM.
+            var activeOrders = relatedOrders
+                .Where(x => x.Status != StatusOrder.Cancel)
+                .OrderBy(x => x.Id)
+                .ToList();
+            var hasActiveOrders = activeOrders.Count > 0;
+            var displayedOrders = hasActiveOrders
+                ? activeOrders
+                : relatedOrders.OrderBy(x => x.Id).ToList();
+
+            var orderIds = displayedOrders.Select(x => x.Id).ToArray();
+            var orderLinks = _context
+                .SIMWithOrders.AsNoTracking()
+                .Where(x => orderIds.Contains(x.OrderId))
+                .OrderBy(x => x.OrderId)
+                .ThenBy(x => x.SimId)
+                .Select(x => new { x.OrderId, x.SimId })
+                .ToList();
+            var orderSimIds = orderLinks.Select(x => x.SimId).Distinct().ToArray();
+            var orderSims = _context
+                .SIMDetails.AsNoTracking()
+                .Where(x => orderSimIds.Contains(x.Id))
+                .ToDictionary(x => x.Id);
+
+            var userIds = displayedOrders
+                .Select(x => x.PIC)
+                .Concat(
+                    !hasActiveOrders
+                        ? sims.Where(x => x.Owner.HasValue).Select(x => x.Owner!.Value)
+                        : Enumerable.Empty<Guid>()
+                )
+                .Distinct()
+                .ToArray();
+            var users = _context
+                .Users.AsNoTracking()
+                .Where(x => userIds.Contains(x.Id))
+                .Select(x => new
+                {
+                    x.Id,
+                    x.FullName,
+                    x.PhoneNumber,
+                })
+                .ToDictionary(x => x.Id);
+
+            var productTypeIds = orderSims
+                .Values.Select(x => x.ProductTypeId)
+                .Concat(
+                    !hasActiveOrders ? sims.Select(x => x.ProductTypeId) : Enumerable.Empty<int>()
+                )
+                .Distinct()
+                .ToArray();
+            var productTypes = _context
+                .ProductTypes.AsNoTracking()
+                .Where(x => productTypeIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Name })
+                .ToDictionary(x => x.Id, x => x.Name);
+
+            if (!hasActiveOrders)
             {
-                return new AskSimViewModel();
+                result.priceOrder =
+                    sims[0].SIMPrice + sims.Sum(x => x.SIMEmbryoFee + x.SIMServiceFee);
+                result.simIds = string.Join(",", simIds);
+
+                var networkIds = sims.Select(x => x.SIMNetworkId).Distinct().ToArray();
+                var networks = _context
+                    .SIMNetworks.AsNoTracking()
+                    .Where(x => networkIds.Contains(x.Id))
+                    .Select(x => new { x.Id, x.NetworkName })
+                    .ToDictionary(x => x.Id, x => x.NetworkName);
+                var simTypeRows = (
+                    from link in _context.SIMTypes.AsNoTracking()
+                    join type in _context.TypeOfSIMs.AsNoTracking() on link.TypeId equals type.Id
+                    where simIds.Contains(link.SimId)
+                    select new { link.SimId, type.Name }
+                )
+                    .Distinct()
+                    .ToList();
+                var simTypes = simTypeRows
+                    .GroupBy(x => x.SimId)
+                    .ToDictionary(
+                        group => group.Key,
+                        group =>
+                            group
+                                .Select(x => x.Name)
+                                .Where(name => name != null)
+                                .Select(name => name!)
+                                .ToList()
+                    );
+
+                for (var i = 0; i < sims.Count; i++)
+                {
+                    var sim = sims[i];
+                    var owner = sim.Owner.HasValue
+                        ? users.GetValueOrDefault(sim.Owner.Value)
+                        : null;
+                    result.simInfos.Add(
+                        new SIMViewModel
+                        {
+                            stt = i + 1,
+                            Id = sim.Id,
+                            Number = sim.SIMNumber,
+                            Seria = sim.SIMSeriaNumber,
+                            Price = sim.SIMPrice,
+                            AgentSIMPrice = sim.AgentSIMPrice,
+                            CollaboratorsSIMPrice = sim.CollaboratorsSIMPrice,
+                            Description = sim.Description,
+                            Network = networks.GetValueOrDefault(sim.SIMNetworkId),
+                            ProductType = productTypes.GetValueOrDefault(sim.ProductTypeId),
+                            Owner = owner?.FullName ?? "",
+                            OwnerPhoneNumber = owner?.PhoneNumber ?? "",
+                            Position = sim.Position,
+                            IsMySim = sim.IsMySim,
+                            SIMType = simTypes.GetValueOrDefault(sim.Id) ?? new List<string>(),
+                        }
+                    );
+                }
             }
+
+            if (displayedOrders.Count == 0)
+                return result;
+
+            var linksByOrder = orderLinks
+                .GroupBy(x => x.OrderId)
+                .ToDictionary(group => group.Key, group => group.Select(x => x.SimId).ToArray());
+            var contactIds = displayedOrders
+                .Where(x => x.ContactId.HasValue)
+                .Select(x => x.ContactId!.Value)
+                .Distinct()
+                .ToArray();
+            var contacts = _context
+                .SupportContacts.AsNoTracking()
+                .Where(x => contactIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Name })
+                .ToDictionary(x => x.Id, x => x.Name);
+
+            var target = hasActiveOrders ? result.orderInfos : result.orderCancelInfos;
+            foreach (var order in displayedOrders)
+            {
+                var simRows = linksByOrder
+                    .GetValueOrDefault(order.Id, Array.Empty<int>())
+                    .Where(id => orderSims.ContainsKey(id))
+                    .Select(id => orderSims[id])
+                    .ToList();
+                var payOrderType = order.PayOrderType switch
+                {
+                    PaymentType.COD => "Thanh toán tiền mặt",
+                    PaymentType.Online => "Thanh toán online",
+                    PaymentType.Company => "Xuất hóa đơn công ty",
+                    PaymentType.Installment => "Thanh toán trả góp",
+                    _ => "",
+                };
+
+                target.Add(
+                    new SIMOrderViewModel
+                    {
+                        Id = order.Id,
+                        Address = order.Address,
+                        seria = string.Join("<br/>", simRows.Select(x => x.SIMSeriaNumber)),
+                        CreateTime = order.CreateTime.ToString("HH:mm dd.MM.yyyy"),
+                        Name = order.Name,
+                        Note = order.Note,
+                        payOrderType = payOrderType,
+                        PhoneNum = order.PhoneNum,
+                        PIC = users.GetValueOrDefault(order.PIC)?.FullName,
+                        priceOrder = order.PriceOrder.ToString("#,##0.##"),
+                        priceOfSim = order.PriceOfSim.ToString("#,##0.##"),
+                        SIMNumber = string.Join("<br/>", simRows.Select(x => x.SIMNumber)),
+                        Status = Enum.GetName(typeof(StatusOrder), order.Status),
+                        SimPosition = string.Join("<br/>", simRows.Select(x => x.Position)),
+                        ProductType = string.Join(
+                            "<br/>",
+                            simRows
+                                .Select(x => x.ProductTypeId)
+                                .Distinct()
+                                .Select(id => productTypes.GetValueOrDefault(id))
+                                .Where(name => name != null)
+                        ),
+                        Contact = order.ContactId.HasValue
+                            ? contacts.GetValueOrDefault(order.ContactId.Value) ?? ""
+                            : "",
+                    }
+                );
+            }
+
+            return result;
         }
 
         public AskSimViewModel GetSimInfoByIds(List<int> simIds, int orderId = 0)
@@ -2653,88 +3093,84 @@ namespace Repositories.Implement
 
         public List<int> GetSimIdsRandom(int simNum, int productType)
         {
-            var simIdHadOrder = (
-                from sworder in _context.SIMWithOrders
-                join order in _context.SIMOrders on sworder.OrderId equals order.Id
+            if (simNum <= 0 || productType <= 0)
+                return new List<int>();
+
+            var orderedSimIds =
+                from link in _context.SIMWithOrders
+                join order in _context.SIMOrders on link.OrderId equals order.Id
                 where order.Status != StatusOrder.Cancel
-                select sworder.SimId
-            ).ToList();
+                select link.SimId;
 
-            var simLst = _context
-                .SIMDetails.Where(x =>
+            return _context
+                .SIMDetails.AsNoTracking()
+                .Where(x =>
                     x.ProductTypeId == productType
-                    && !simIdHadOrder.Contains(x.Id)
-                    && x.IsMySim == true
+                    && !x.IsDelete
+                    && x.IsMySim
+                    && !orderedSimIds.Any(orderedId => orderedId == x.Id)
                 )
-                .Take(simNum)
+                .OrderBy(x => x.Id)
                 .Select(x => x.Id)
-                .ToList();
-            if (simLst.Count == simNum)
-            {
-                return simLst;
-            }
-
-            var simLst2 = _context
-                .SIMDetails.Where(x =>
-                    x.ProductTypeId == productType
-                    && !simIdHadOrder.Contains(x.Id)
-                    && x.IsMySim != true
-                )
                 .Take(simNum)
-                .Select(x => x.Id)
                 .ToList();
-            return simLst2;
         }
 
-        public string GetSimIdsWithDataInFile(List<ReadSimCSVModel> dataInFiles, string agentId)
+        public string GetSimIdsWithDataInFile(List<ReadSimCSVModel> dataInFiles)
         {
-            var simIdHadOrder = (
-                from sworder in _context.SIMWithOrders
-                join order in _context.SIMOrders on sworder.OrderId equals order.Id
-                where order.Status != StatusOrder.Cancel
-                select sworder.SimId
-            ).ToList();
-            List<string> simNumbers = new List<string>();
-            List<string> simSerias = new List<string>();
-            dataInFiles.RemoveAt(0);
-            foreach (var data in dataInFiles)
+            if (dataInFiles == null || dataInFiles.Count <= 1)
+                return "";
+
+            var simNumbers = new HashSet<string>();
+            var simSerias = new HashSet<string>();
+            foreach (var data in dataInFiles.Skip(1)) // Bỏ hàng tiêu đề, không sửa danh sách đầu vào.
             {
-                if (!string.IsNullOrEmpty(data.phoneNumber))
+                var number = data.phoneNumber?.Trim().Replace(".", "").Replace(" ", "");
+                if (!string.IsNullOrWhiteSpace(number))
                 {
-                    var simNumber = "";
-                    if (data.phoneNumber?.Substring(0, 1) == "0")
-                    {
-                        simNumber = data.phoneNumber.Replace(".", "");
-                    }
-                    else
-                    {
-                        simNumber = "0" + data.phoneNumber;
-                    }
-                    simNumbers.Add(simNumber);
+                    simNumbers.Add(number.StartsWith("0") ? number : "0" + number);
                 }
-                if (!string.IsNullOrEmpty(data.seria))
+                if (!string.IsNullOrWhiteSpace(data.seria))
                 {
-                    simSerias.Add(data.seria);
+                    simSerias.Add(data.seria.Trim());
                 }
             }
 
-            var simLst = _context
-                .SIMDetails.Where(x =>
-                    (
-                        (
-                            simNumbers.Contains(x.SIMNumber.Replace(".", ""))
-                            || (
-                                simSerias.Contains(x.SIMSeriaNumber)
-                                && !string.IsNullOrEmpty(x.SIMSeriaNumber)
-                            )
-                        )
-                        && x.Owner.ToString() == agentId
-                    ) && !simIdHadOrder.Contains(x.Id)
-                )
-                .Select(x => x.Id)
-                .ToList();
+            if (simNumbers.Count == 0 && simSerias.Count == 0)
+                return "";
+            var numbers = simNumbers.ToArray();
+            var serias = simSerias.ToArray();
 
-            return string.Join(",", simLst);
+            var orderedSimIds =
+                from link in _context.SIMWithOrders
+                join order in _context.SIMOrders on link.OrderId equals order.Id
+                where order.Status != StatusOrder.Cancel
+                select link.SimId;
+
+            var availableSims = _context
+                .SIMDetails.AsNoTracking()
+                .Where(x => !x.IsDelete && !orderedSimIds.Contains(x.Id));
+
+            if (numbers.Length > 0 && serias.Length > 0)
+                availableSims = availableSims.Where(x =>
+                    (
+                        x.SIMNumber != null
+                        && numbers.Contains(x.SIMNumber.Replace(".", "").Replace(" ", ""))
+                    ) || (x.SIMSeriaNumber != null && serias.Contains(x.SIMSeriaNumber))
+                );
+            else if (numbers.Length > 0)
+                availableSims = availableSims.Where(x =>
+                    x.SIMNumber != null
+                    && numbers.Contains(x.SIMNumber.Replace(".", "").Replace(" ", ""))
+                );
+            else
+                availableSims = availableSims.Where(x =>
+                    x.SIMSeriaNumber != null && serias.Contains(x.SIMSeriaNumber)
+                );
+
+            var simIds = availableSims.OrderBy(x => x.Id).Select(x => x.Id).ToList();
+
+            return string.Join(",", simIds);
         }
 
         //UpdateSeriaAndFeeOfSim

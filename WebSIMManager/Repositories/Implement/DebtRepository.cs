@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Commons.Enums;
+using Commons.Helper;
 using EFCoreMySQL.DataContext;
 using EFCoreMySQL.EntityModels;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -25,11 +26,13 @@ namespace Repositories.Implement
     {
         private readonly SIMCenterDbContext _context;
         private readonly LogActionRepository _logAction;
+        private readonly ILogger<DebtRepository> _logger;
 
-        public DebtRepository(SIMCenterDbContext context)
+        public DebtRepository(SIMCenterDbContext context, ILogger<DebtRepository> logger)
         {
             _context = context;
             _logAction = new LogActionRepository(context);
+            _logger = logger;
         }
 
         #region Công nợ phát sinh
@@ -41,9 +44,10 @@ namespace Repositories.Implement
         {
             try
             {
+                var ids = NumericIdList.Parse(debtIds);
                 var dataAppr = _context
                     .Debts.Where(x =>
-                        debtIds.Contains(x.Id.ToString())
+                        ids.Contains(x.Id)
                         && x.approvedStatus == ApprovedStatus.Waiting
                     )
                     .ToList();
@@ -55,6 +59,7 @@ namespace Repositories.Implement
                         Message = "Công nợ không tồn tại hoặc đã được duyệt.",
                     };
                 }
+                var oldStatus = dataAppr[0].approvedStatus;
                 foreach (var data in dataAppr)
                 {
                     data.UpdateBy = new Guid(userId);
@@ -88,7 +93,7 @@ namespace Repositories.Implement
                     IpAddressUser = null,
                     NewData = debtIds + Enum.GetName(typeof(ApprovedStatus), status),
                     OldData =
-                        debtIds + Enum.GetName(typeof(ApprovedStatus), dataAppr[0].approvedStatus),
+                        debtIds + Enum.GetName(typeof(ApprovedStatus), oldStatus),
                 };
                 _logAction.InsertLogAction(logAction);
                 if (result > 0)
@@ -122,6 +127,7 @@ namespace Repositories.Implement
         {
             try
             {
+                using var transaction = _context.Database.BeginTransaction();
                 var debtCodeNum = 0;
                 var debt = _context
                     .Debts.Where(x => x.DebtTypeId == request.DebtTypeId)
@@ -156,11 +162,11 @@ namespace Repositories.Implement
 
                 if (request.orderIds != null)
                 {
-                    var orderIds = request.orderIds.Split(',');
+                    var orderIds = NumericIdList.Parse(request.orderIds);
                     if (orderIds.Length > 0)
                     {
                         var orders = _context
-                            .SIMOrders.Where(x => orderIds.Contains(x.Id.ToString()))
+                            .SIMOrders.Where(x => orderIds.Contains(x.Id))
                             .ToList();
                         foreach (var order in orders)
                         {
@@ -187,6 +193,7 @@ namespace Repositories.Implement
                     OldData = "",
                 };
                 _logAction.InsertLogAction(logAction);
+                transaction.Commit();
                 if (result > 0)
                 {
                     return new ResponseDataModel<string>()
@@ -206,6 +213,7 @@ namespace Repositories.Implement
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Failed to create debt for user {UserId}", userId);
                 return new ResponseDataModel<string>()
                 {
                     Code = "-1",
@@ -476,15 +484,6 @@ namespace Repositories.Implement
                 var apprBy = _context.Users.FirstOrDefault(x => x.Id == item.approvedBy);
                 //var formOfDelivery = _context.FormOfDeliveries.FirstOrDefault(x => x.Id == item.FormOfDeliveryId)?.Name;
                 //
-                //var orderIdsArr = item.OrderIds?.Split(',');
-                //List<string> sims = new();
-                //if (orderIdsArr?.Length > 0)
-                //{
-                //    //var agentId = _context.SIMOrders.FirstOrDefault(x => orderIdsArr.Contains(x.Id.ToString())).UserBuyId;
-                //    var orders = _context.SIMOrders.Where(x => orderIdsArr.Contains(x.Id.ToString()));
-                //    var simIds = _context.SIMWithOrders.Where(x => orderIdsArr.Contains(x.OrderId.ToString())).Select(x => x.SimId).ToList();
-                //    sims = _context.SIMDetails.Where(x => simIds.Contains(x.Id)).Select(x=>x.SIMNumber).ToList();
-                //}
                 idx++;
                 data.Add(
                     new DebtViewModels()
@@ -868,8 +867,9 @@ namespace Repositories.Implement
         {
             try
             {
+                var ids = NumericIdList.Parse(debtIds);
                 var dataAppr = _context
-                    .DebtStaffs.Where(x => debtIds.Contains(x.Id.ToString()))
+                    .DebtStaffs.Where(x => ids.Contains(x.Id))
                     .ToList();
                 if (dataAppr == null || dataAppr.Count == 0)
                 {
@@ -936,8 +936,9 @@ namespace Repositories.Implement
         {
             try
             {
+                var ids = NumericIdList.Parse(debtIds);
                 var dataAppr = _context
-                    .DebtBanks.Where(x => debtIds.Contains(x.Id.ToString()))
+                    .DebtBanks.Where(x => ids.Contains(x.Id))
                     .ToList();
                 if (dataAppr == null || dataAppr.Count == 0)
                 {
@@ -1004,8 +1005,9 @@ namespace Repositories.Implement
         {
             try
             {
+                var ids = NumericIdList.Parse(debtIds);
                 var dataAppr = _context
-                    .DebtShippings.Where(x => debtIds.Contains(x.Id.ToString()))
+                    .DebtShippings.Where(x => ids.Contains(x.Id))
                     .ToList();
                 if (dataAppr == null || dataAppr.Count == 0)
                 {
@@ -1247,9 +1249,10 @@ namespace Repositories.Implement
         {
             try
             {
+                var ids = NumericIdList.Parse(debtIds);
                 var dataAppr = _context
                     .Debts.Where(x =>
-                        debtIds.Contains(x.Id.ToString())
+                        ids.Contains(x.Id)
                         && (
                             x.approvedStatus == ApprovedStatus.Waiting
                             || status == ApprovedStatus.Reject
@@ -1264,6 +1267,7 @@ namespace Repositories.Implement
                         Message = "Công nợ không tồn tại hoặc đã được duyệt.",
                     };
                 }
+                var oldStatuses = string.Join(", ", dataAppr.Select(x => $"{x.Id}: {x.approvedStatus}"));
                 foreach (var data in dataAppr)
                 {
                     data.UpdateBy = new Guid(userId);
@@ -1282,16 +1286,8 @@ namespace Repositories.Implement
                     CreateBy = new Guid(userId),
                     CreateTime = DateTime.Now,
                     IpAddressUser = null,
-                    NewData =
-                        "PXSim có ID: "
-                        + debtIds
-                        + " status "
-                        + Enum.GetName(typeof(ApprovedStatus), status),
-                    OldData =
-                        "PXSim có ID: "
-                        + debtIds
-                        + " status "
-                        + Enum.GetName(typeof(ApprovedStatus), dataAppr[0].approvedStatus),
+                    NewData = string.Join(", ", dataAppr.Select(x => $"{x.Id}: {x.approvedStatus}")),
+                    OldData = oldStatuses,
                 };
                 _logAction.InsertLogAction(logAction);
                 if (result > 0)
@@ -1937,10 +1933,10 @@ namespace Repositories.Implement
         {
             try
             {
-                var TransferMoneyIds = request.TransferMoneyIds.Split(",");
+                var TransferMoneyIds = NumericIdList.Parse(request.TransferMoneyIds);
                 var dataEntity = _context
                     .TransferMoneys.Where(x =>
-                        TransferMoneyIds.Contains(x.Id.ToString())
+                        TransferMoneyIds.Contains(x.Id)
                         && x.approvedStatus == ApprovedStatus.Waiting
                     )
                     .ToList();
@@ -2343,10 +2339,10 @@ namespace Repositories.Implement
         {
             try
             {
-                var ReceiptIds = request.ReceiptIds.Split(",");
+                var ReceiptIds = NumericIdList.Parse(request.ReceiptIds);
                 var dataEntity = _context
                     .Receipts.Where(x =>
-                        ReceiptIds.Contains(x.Id.ToString())
+                        ReceiptIds.Contains(x.Id)
                         && x.approvedStatus == ApprovedStatus.Waiting
                     )
                     .ToList();

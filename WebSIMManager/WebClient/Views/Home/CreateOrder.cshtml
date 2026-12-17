@@ -3,6 +3,8 @@
     var IsMobile = ViewBag.IsMobile;
     ViewData["Title"] = "Đặt Sim";
     Layout = "~/Views/Shared/_Layout.cshtml";
+    var simPrice = Convert.ToDouble(ViewBag.SimInfo.Price);
+    var esimFee = Convert.ToInt32(ViewBag.eSimPrice);
 }
 
 <div class="block row border-radius-3">
@@ -17,6 +19,11 @@
                         <p class="mb-2 d-inline-block">Số sim:</p>
                         <h3 class="mb-2 d-inline-block font-weight-bold text-danger ml-2 font-16">@ViewBag.SimInfo.Number</h3>
                         <p class="mb-2">Giá bán: <span class="font-weight-bold">@ViewBag.SimInfo.Price.ToString("#,##0") ₫</span></p>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="usingEsim" />
+                            <label class="form-check-label" for="usingEsim">Chọn eSIM (+@esimFee.ToString("#,##0") ₫)</label>
+                        </div>
+                        <p class="mb-2">Tổng tiền: <span class="font-weight-bold text-danger" id="orderTotal">@simPrice.ToString("#,##0") ₫</span></p>
                         <p class="mb-2">Loại sim: <span class="font-weight-bold">@ViewBag.SimTypes</span></p>
                         <p class="mb-2">Mạng: <span class="font-weight-bold text-capitalize color-vinaphone">@ViewBag.SimInfo.Network</span></p>
                         <p class="mb-2">Mô tả: <span class="font-weight-bold text-capitalize color-vinaphone">@ViewBag.SimInfo.Description</span></p>
@@ -163,6 +170,12 @@
 <script>
     $(function () {
         checkAgreePolice();
+        $('#usingEsim').on('change', function () {
+            const simPrice = @(simPrice.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            const esimFee = @esimFee;
+            const total = simPrice + (this.checked ? esimFee : 0);
+            $('#orderTotal').text(new Intl.NumberFormat('vi-VN').format(total) + ' ₫');
+        });
     });
     function checkAgreePolice() {
         var agreePolicy = document.getElementById('agreePolicy');
@@ -197,6 +210,7 @@
             "CusProvince": CusProvince,
             "CusNote": CusNote,
             "PaymentMethod": PaymentMethod,
+            "UsingEsim": document.getElementById('usingEsim').checked,
         }
         Onloading();
         $.ajax({

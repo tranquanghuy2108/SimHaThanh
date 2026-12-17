@@ -13,6 +13,7 @@ namespace WebSIMAPI.Controllers
     public class VNPTPackageController : ControllerBase
     {
         [HttpPost("cac-goi-cho-thue-bao-vnpt")]
+        [ProducesResponseType(typeof(List<GetAvailablePersonalizedPackages_DATA_ITEM>), 200)]
         public async Task<
             List<GetAvailablePersonalizedPackages_DATA_ITEM>
         > GetAvailablePersonalizedPackages([FromBody] string simNumber)

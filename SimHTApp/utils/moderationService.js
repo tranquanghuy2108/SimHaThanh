@@ -1,7 +1,7 @@
-import SendBird from "sendbird";
 import axios from "axios";
 import Config from "../constants/Config";
 import { formatModerationReport } from "./contentModeration";
+import { getOrCreateSupportChannel, sendChannelMessage } from "./sendbirdSupport";
 
 const moderationHeaders = (userToken) => ({
   Accept: "application/json",
@@ -52,60 +52,14 @@ export const blockUser = async ({ userId, blockedUserId, userToken }) => {
   return getApiResult(response);
 };
 
-const connect = (client, userId) =>
-  new Promise((resolve, reject) => {
-    client.connect(String(userId), (user, error) => {
-      if (error) reject(error);
-      else resolve(user);
-    });
-  });
-
-const createSupportChannel = (client, reporterUserId) =>
-  new Promise((resolve, reject) => {
-    const params = new client.GroupChannelParams();
-    params.isDistinct = true;
-    params.addUserIds([String(reporterUserId), Config.SEND_BIRD_SUPPORT_ID]);
-
-    client.GroupChannel.createChannel(params, (channel, error) => {
-      if (error) reject(error);
-      else resolve(channel);
-    });
-  });
-
-const sendMessage = (channel, message) =>
-  new Promise((resolve, reject) => {
-    channel.sendUserMessage(message, (sentMessage, error) => {
-      if (error) reject(error);
-      else resolve(sentMessage);
-    });
-  });
-
-export const notifyModerationTeam = async ({ reporterUserId, ...report }) => {
-  if (reporterUserId == null) {
-    throw new Error("Missing reporter user id");
+export const notifyModerationTeam = async ({ sdk, reporterUserId, ...report }) => {
+  if (!sdk || reporterUserId == null) {
+    throw new Error("Missing Sendbird SDK or reporter user id");
   }
 
-  const client = new SendBird({ appId: Config.SEND_BIRD_APP_ID });
-  await connect(client, reporterUserId);
-  const supportChannel = await createSupportChannel(client, reporterUserId);
-  await sendMessage(
+  const supportChannel = await getOrCreateSupportChannel(sdk, reporterUserId);
+  await sendChannelMessage(
     supportChannel,
     formatModerationReport({ reporterUserId, ...report }),
   );
-};
-
-export const blockSendbirdUser = async ({ currentUserId, targetUserId }) => {
-  if (currentUserId == null || targetUserId == null) {
-    throw new Error("Missing user id for block");
-  }
-
-  const client = new SendBird({ appId: Config.SEND_BIRD_APP_ID });
-  await connect(client, currentUserId);
-
-  await new Promise((resolve, reject) => {
-    client.blockUserWithUserId(String(targetUserId), (user, error) => {
-      if (error) reject(error);
-      else resolve(user);
-    });
-  });
 };

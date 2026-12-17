@@ -31,10 +31,7 @@ namespace Repositories.Implement
         {
             try
             {
-                var currentPostID = _context
-                    .Posts.OrderByDescending(e => e.Id)
-                    .Select(e => e.Id)
-                    .FirstOrDefault();
+                using var transaction = _context.Database.BeginTransaction();
                 var postData = new Post
                 {
                     ViewCount = 0,
@@ -49,11 +46,11 @@ namespace Repositories.Implement
                 _context.Posts.Add(postData);
                 _context.SaveChanges();
 
-                foreach (var image in request.imageUrls)
+                foreach (var image in request.imageUrls ?? new List<PostImageRequestModel>())
                 {
                     var postImageData = new PostImage
                     {
-                        PostID = currentPostID + 1,
+                        PostID = postData.Id,
                         ImageUrl = image.ImageUrl,
                         Description = image.Description,
                         CreateTime = DateTime.Now,
@@ -62,24 +59,13 @@ namespace Repositories.Implement
                     _context.PostImages.Add(postImageData);
                 }
 
-                var resultPost = _context.SaveChanges();
-
-                if (resultPost > 0)
+                _context.SaveChanges();
+                transaction.Commit();
+                return new ResponseDataModel<string>()
                 {
-                    return new ResponseDataModel<string>()
-                    {
-                        Code = "1",
-                        Message = "Tạo Post thành công!",
-                    };
-                }
-                else
-                {
-                    return new ResponseDataModel<string>()
-                    {
-                        Code = "0",
-                        Message = "Tạo Post thất bại!",
-                    };
-                }
+                    Code = "1",
+                    Message = "Tạo Post thành công!",
+                };
             }
             catch (Exception ex)
             {
@@ -290,6 +276,8 @@ namespace Repositories.Implement
                         x.PostId == request.PostID && x.CreateBy == request.UserID
                     )
                     .FirstOrDefault();
+                if (dataEntity == null)
+                    return new ResponseDataModel<string>() { Code = "0", Message = "Bạn chưa thích bài viết này." };
                 _context.PostLikes.Remove(dataEntity);
                 var result = _context.SaveChanges();
                 if (result > 0)

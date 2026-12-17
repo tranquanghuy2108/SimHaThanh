@@ -52,10 +52,19 @@ const BarNotificationProvider = ({ children }) => {
       Notifications.addNotificationResponseReceivedListener((response) => {});
 
     return () => {
-      Notifications.removeNotificationSubscription(
-        notificationListener.current
+      [notificationListener.current, responseListener.current].forEach(
+        (subscription) => {
+          if (typeof subscription?.remove === "function") {
+            subscription.remove();
+          } else if (
+            typeof Notifications.removeNotificationSubscription === "function"
+          ) {
+            Notifications.removeNotificationSubscription(subscription);
+          }
+        },
       );
-      Notifications.removeNotificationSubscription(responseListener.current);
+      notificationListener.current = null;
+      responseListener.current = null;
     };
   };
   //

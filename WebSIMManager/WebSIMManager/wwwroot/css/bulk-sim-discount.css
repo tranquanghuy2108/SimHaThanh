@@ -1,0 +1,76 @@
+.bulk-discount-group-row th {
+    background: #f5f8fc !important;
+    padding: 10px !important;
+    text-align: center;
+    font-weight: 700;
+}
+
+.bulk-discount-input-row th {
+    background: #f8fafc !important;
+    vertical-align: middle;
+    padding: 6px !important;
+}
+
+.bulk-discount-input-row .bulk-discount-cell {
+    min-width: 142px;
+}
+
+.bulk-discount-cell .bulk-discount-control {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+}
+
+.bulk-discount-control .form-control {
+    flex: 1 1 auto;
+    width: 1%;
+    min-width: 0;
+    height: 32px;
+    padding: 4px 7px;
+    border: 1px solid #86b7fe;
+    border-radius: 4px 0 0 4px !important;
+    box-shadow: none;
+}
+
+.bulk-discount-control .btn {
+    display: grid;
+    place-items: center;
+    flex: 0 0 32px;
+    height: 32px;
+    margin-left: -1px;
+    padding: 0;
+    border-radius: 0 4px 4px 0 !important;
+}
+
+.bulk-discount-control input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.bulk-discount-control input[type="number"]::-webkit-inner-spin-button,
+.bulk-discount-control input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Keep at least 12 digits visible in every monetary column. */
+#myTable tbody td:is(
+    :nth-child(3), :nth-child(5), :nth-child(6),
+    :nth-child(8), :nth-child(9), :nth-child(11),
+    :nth-child(13), :nth-child(14)
+) {
+    min-width: calc(12ch + 3rem);
+}
+
+#myTable tbody td:is(
+    :nth-child(3), :nth-child(5), :nth-child(6),
+    :nth-child(8), :nth-child(9), :nth-child(11),
+    :nth-child(13), :nth-child(14)
+) input {
+    width: 100%;
+    min-width: calc(12ch + 1.5rem);
+    box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+}

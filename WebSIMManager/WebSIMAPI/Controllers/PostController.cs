@@ -21,20 +21,27 @@ namespace WebSIMAPI.Controllers
 
         //POST
         [HttpPost("create-post")]
-        public ResponseDataModel<string> CreatePost([FromBody] PostCreateRequestModel request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult CreatePost([FromBody] PostCreateRequestModel request)
         {
-            return _postRepository.CreatePost(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserID = userId;
+            return Ok(_postRepository.CreatePost(request));
         }
 
         [HttpPost("get-all-post")]
-        public ResponseDataViewModel<PostViewModel> GetAllPost([FromBody] GetPostRequest request)
+        [ProducesResponseType(typeof(ResponseDataViewModel<PostViewModel>), 200)]
+        public IActionResult GetAllPost([FromBody] GetPostRequest request)
         {
-            return _postRepository.GetAllPost(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserId = userId;
+            return Ok(_postRepository.GetAllPost(request));
         }
 
         //POST_IMAGE
 
         [HttpPost("get-images-of-post")]
+        [ProducesResponseType(typeof(ResponseDataViewModel<PostImageViewModel>), 200)]
         public ResponseDataViewModel<PostImageViewModel> GetImagePost(
             [FromBody] GetImageRequest request
         )
@@ -44,14 +51,18 @@ namespace WebSIMAPI.Controllers
 
         //POST_COMMENT
         [HttpPost("create-post-comment")]
-        public ResponseDataModel<string> CreatePostComment(
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult CreatePostComment(
             [FromBody] PostCmtCreateRequestModel request
         )
         {
-            return _postRepository.CreatePostComment(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserID = userId;
+            return Ok(_postRepository.CreatePostComment(request));
         }
 
         [HttpPost("get-comments-of-post")]
+        [ProducesResponseType(typeof(ResponseDataViewModel<PostCommentViewModel>), 200)]
         public ResponseDataViewModel<PostCommentViewModel> GetPostComment(
             [FromBody] GetCommentRequest request
         )
@@ -61,18 +72,25 @@ namespace WebSIMAPI.Controllers
 
         //POST_LIKE
         [HttpPost("like-post")]
-        public ResponseDataModel<string> LikePost([FromBody] PostLikeRequestModel request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult LikePost([FromBody] PostLikeRequestModel request)
         {
-            return _postRepository.Like(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserID = userId;
+            return Ok(_postRepository.Like(request));
         }
 
         [HttpPost("unlike-post")]
-        public ResponseDataModel<string> UnLikePost([FromBody] PostLikeRequestModel request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult UnLikePost([FromBody] PostLikeRequestModel request)
         {
-            return _postRepository.UnLike(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserID = userId;
+            return Ok(_postRepository.UnLike(request));
         }
 
         [HttpPost("get-post-like")]
+        [ProducesResponseType(typeof(ResponseDataViewModel<PostLikeViewModel>), 200)]
         public ResponseDataViewModel<PostLikeViewModel> GetTotalLike(
             [FromBody] GetLikeRequest request
         )
@@ -81,25 +99,34 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("get-post-comment-count")]
-        public ResponseDataModel<CommentCountViewModel> GetTotalComment(
+        [ProducesResponseType(typeof(ResponseDataModel<CommentCountViewModel>), 200)]
+        public IActionResult GetTotalComment(
             [FromBody] PostLikeRequestModel request
         )
         {
-            return _postRepository.GetTotalComment(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserID = userId;
+            return Ok(_postRepository.GetTotalComment(request));
         }
 
         //POST_IMAGE_LIKE*/
 
         [HttpPost("report-post")]
-        public ResponseDataModel<string> ReportPost([FromBody] ReportPostRequestModel request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult ReportPost([FromBody] ReportPostRequestModel request)
         {
-            return _postRepository.ReportPost(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserID = userId;
+            return Ok(_postRepository.ReportPost(request));
         }
 
         [HttpPost("block-user")]
-        public ResponseDataModel<string> BlockUser([FromBody] BlockUserRequestModel request)
+        [ProducesResponseType(typeof(ResponseDataModel<string>), 200)]
+        public IActionResult BlockUser([FromBody] BlockUserRequestModel request)
         {
-            return _postRepository.BlockUser(request);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var userId)) return Unauthorized();
+            request.UserID = userId;
+            return Ok(_postRepository.BlockUser(request));
         }
     }
 }

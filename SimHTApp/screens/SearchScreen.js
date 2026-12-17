@@ -9,11 +9,11 @@ import {
   FlatList,
   Animated,
   TouchableWithoutFeedback,
-  Alert,
+  ActivityIndicator,
+  Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import SendBird from "sendbird";
 // Galio components
 import { Text } from "galio-framework";
 // Argon themed components
@@ -42,8 +42,9 @@ import {
   responsiveWidth,
   responsiveFontSize,
 } from "react-native-responsive-dimensions";
-import { AuthContext } from "../context/AuthContext";
+import SimOwnerDetailsModal from "../customComponents/SimOwnerDetailsModal";
 import { useLoginRequired } from "../context/LoginRequiredContext";
+import { navigateToSimOrder } from "../utils/simOrderNavigation";
 
 const ConvertCurrency = (numberString) => {
   const formattedNumber = parseInt(numberString, 10).toLocaleString("vi-VN", {
@@ -71,33 +72,26 @@ const ReverseCurrencyNumber = (formattedNumber) => {
 
 const SearchScreen = ({ navigation, route }) => {
   const { requireLogin } = useLoginRequired();
-  const { userInfos } = useContext(AuthContext);
-  const [currentFrame, SetCurrentFrame] = useState("");
+  const [currentFrame, SetCurrentFrame] = useState(
+    route.params?.screenParam === AppConst.SearchFrameConst.IS_RESULT
+      ? AppConst.SearchFrameConst.IS_RESULT
+      : AppConst.SearchFrameConst.IS_INSTRUCTION,
+  );
 
   useEffect(() => {
-    console.log("Active Screen  : SearchScreen");
-    const unsubscribe = navigation.addListener("focus", () => {
-      if (route.params && route.params.screenParam) {
-        const { screenParam } = route.params;
-        if (screenParam == AppConst.SearchFrameConst.IS_HOMESEARCH) {
-          SetCurrentFrame(AppConst.SearchFrameConst.IS_INSTRUCTION);
-        } else if (screenParam == AppConst.SearchFrameConst.IS_CATEGORY) {
-          SetCurrentFrame(AppConst.SearchFrameConst.IS_CATEGORY);
-        } else if (screenParam == AppConst.SearchFrameConst.IS_RESULT) {
-          SetCurrentFrame(AppConst.SearchFrameConst.IS_RESULT);
-        }
-      } else {
-        SetCurrentFrame(AppConst.SearchFrameConst.IS_INSTRUCTION);
-
-        // setTimeout(() => {
-        //   SetCurrentFrame(AppConst.SearchFrameConst.IS_RECENT);
-        // }, 1000);
-      }
+    const applyRequestedFrame = () => {
+      const requested = route.params?.screenParam;
+      if (!requested) return;
+      SetCurrentFrame(
+        requested === AppConst.SearchFrameConst.IS_HOMESEARCH
+          ? AppConst.SearchFrameConst.IS_INSTRUCTION
+          : requested,
+      );
       navigation.setParams({ screenParam: null });
-    });
-
-    return unsubscribe;
-  }, [route]);
+    };
+    if (navigation.isFocused()) applyRequestedFrame();
+    return navigation.addListener("focus", applyRequestedFrame);
+  }, [navigation, route.params?.screenParam]);
 
   const textInputRef = useRef(null);
 
@@ -105,6 +99,8 @@ const SearchScreen = ({ navigation, route }) => {
     SetSortBy,
     search,
     searchPaging,
+    getSimOwnerDetails,
+    getAgentSimList,
     ResetSearchFilter,
     DeleteAllFilter,
   } = useContext(SearchContext);
@@ -121,8 +117,20 @@ const SearchScreen = ({ navigation, route }) => {
     sortType,
     isDeleteAllFilter,
     isSearching,
+    isPaging,
+    canLoadMore,
+    searchError,
+    retrySearch,
   } = useContext(SearchContext);
   const [activeButton, setActiveButton] = useState(null);
+  const [isOwnerDetailsVisible, setOwnerDetailsVisible] = useState(false);
+  const [activeOwnerSim, setActiveOwnerSim] = useState(null);
+  const [ownerDetails, setOwnerDetails] = useState(
+    /** @type {import("../models/api").OwnerOfSimViewModel[]} */ ([]),
+  );
+  const [isLoadingOwners, setLoadingOwners] = useState(false);
+  const [ownerDetailsError, setOwnerDetailsError] = useState(null);
+  const ownerRequestIdRef = useRef(0);
   const [selectedNetwork, setSelectedNetwork] = useState(null);
   const [selectedPriceRange, setSelectedPriceRange] = useState(null);
   const [isFilter, setFilter] = useState(false);
@@ -396,6 +404,7 @@ const SearchScreen = ({ navigation, route }) => {
       SetCurrentSearch(text);
     };
     const handleInputSubmit = async () => {
+      Keyboard.dismiss();
       SetCurrentFrame(AppConst.SearchFrameConst.IS_RESULT);
       search(currentSearchKey, null, null, null);
       if (currentSearchKey != "") {
@@ -431,9 +440,14 @@ const SearchScreen = ({ navigation, route }) => {
         }}
       >
         <View className="flex-row flex-0 items-center rounded-full bg-white mt-2">
-          <View className="bg-transparent rounded-full m-3">
-            <Ionicons name="search-outline" color="black" size={20}></Ionicons>
-          </View>
+          <TouchableOpacity
+            className="bg-transparent rounded-full m-3"
+            accessibilityRole="button"
+            accessibilityLabel="Tìm SIM"
+            onPress={handleInputSubmit}
+          >
+            <Ionicons name="search-outline" color="black" size={20} />
+          </TouchableOpacity>
           <TextInput
             ref={textInputRef}
             placeholder="Tìm SIM trên App"
@@ -599,8 +613,8 @@ const SearchScreen = ({ navigation, route }) => {
         updatedSubscriptionArray.length > 0 ||
         updatedHeaderNumber.length > 0 ||
         updatedAvoidNumber.length > 0) ? (
-      <View className="border-b border-stone-300 py-2 px-2">
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <View className="border-b border-stone-300 py-2 px-2" style={{ flexShrink: 0 }}>
+        <ScrollView horizontal style={{ flexGrow: 0 }} showsHorizontalScrollIndicator={false}>
           {value != null ||
           priceTo > 0 ||
           updatedNetworkArray.length > 0 ||
@@ -885,78 +899,29 @@ const SearchScreen = ({ navigation, route }) => {
     return formattedNumber;
   };
 
-  const ConfirmOrder = (simData) => {
-    Alert.alert(
-      "Bạn có muốn hỏi sim trước khi đặt mua?",
-      "",
-      [
-        { text: "Trở về" },
-        {
-          text: "Hỏi Sim",
-          onPress: () => {
-            AskSimHandle();
-          },
-        },
-        {
-          text: "Đặt mua",
-          onPress: () => {
-            OrderHandle(simData);
-          },
-        },
-      ],
-      {
-        cancelable: false,
-      },
-    );
-  };
-  const AskSimHandle = () => {
-    const sb = new SendBird({ appId: Config.SEND_BIRD_APP_ID });
-    sb.connect(userInfos.id, (user, error) => {
-      if (error) {
-        console.error("Error connecting to Sendbird:", error);
-      } else {
-        var userId1 = userInfos.id;
-        var userId2 = Config.SEND_BIRD_SUPPORT_ID;
-        const params = new sb.GroupChannelParams();
-        params.isDistinct = true; // Tạo một kênh duy nhất cho hai người dùng
-        params.addUserIds([userId1, userId2]);
-
-        sb.GroupChannel.createChannel(params, (groupChannel, error) => {
-          if (error) {
-            console.error("Error creating group channel:", error);
-          } else {
-            const channelUrl = groupChannel.url;
-            // groupChannel.sendUserMessage('Bạn có muốn?', (message, error) => {
-            //     if (error) {
-            //         console.error('Error sending pre-message:', error);
-            //     } else {
-            //         navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, { channelUrl: channelUrl });
-            //     }
-            // });
-            navigation.navigate(AppConst.ScreenConst.GROUP_CHANNEL, {
-              channelUrl: channelUrl,
-            });
-          }
-        });
+  const OpenOwnerDetails = async (item) => {
+    const requestId = ++ownerRequestIdRef.current;
+    setActiveOwnerSim(item);
+    setOwnerDetails([]);
+    setOwnerDetailsError(null);
+    setOwnerDetailsVisible(true);
+    setLoadingOwners(true);
+    try {
+      const details = await getSimOwnerDetails(item.simNumber);
+      if (requestId === ownerRequestIdRef.current) setOwnerDetails(details);
+    } catch (error) {
+      if (requestId === ownerRequestIdRef.current) {
+        setOwnerDetailsError("Không tải được thông tin người bán. Vui lòng thử lại.");
       }
-    });
+    } finally {
+      if (requestId === ownerRequestIdRef.current) setLoadingOwners(false);
+    }
   };
-  const OrderHandle = (item) => {
-    // openPopup(item)
-    var simDataParam = {
-      id: item.id,
-      phoneNumber: item.simNumber,
-      networkID: "",
-      networkName: item.network,
-      isSaleActive: false,
-      price: item.simPrice,
-      priceOnSale: null,
-    };
 
-    navigation.push(AppConst.StackConst.NATIVE_STACK, {
-      screen: AppConst.ScreenConst.PURCHASE_SIM,
-      params: { simDataParam: simDataParam },
-    });
+  const CloseOwnerDetails = () => {
+    ownerRequestIdRef.current += 1;
+    setOwnerDetailsVisible(false);
+    setLoadingOwners(false);
   };
 
   const SearchResult = () => {
@@ -1001,9 +966,9 @@ const SearchScreen = ({ navigation, route }) => {
                     </View>
                     <View className="flex-row mx-2">
                       <View
-                        style={{
+                          style={{
                           borderRadius: 5,
-                          backgroundColor: argonTheme.COLORS.ERROR,
+                            backgroundColor: argonTheme.COLORS.ERROR,
                           height: responsiveHeight(5),
                           width: responsiveWidth(22),
                           justifyContent: "center",
@@ -1011,9 +976,7 @@ const SearchScreen = ({ navigation, route }) => {
                         }}
                       >
                         <TouchableOpacity
-                          onPress={() => {
-                            requireLogin(() => OrderHandle(item));
-                          }}
+                          onPress={() => requireLogin(() => OpenOwnerDetails(item))}
                         >
                           <Text
                             style={{
@@ -1022,7 +985,7 @@ const SearchScreen = ({ navigation, route }) => {
                               fontWeight: "bold",
                             }}
                           >
-                            Đặt Mua
+                            Chi tiết
                           </Text>
                         </TouchableOpacity>
                       </View>
@@ -1899,14 +1862,14 @@ const SearchScreen = ({ navigation, route }) => {
       {/* Filter */}
 
       {/* Search*/}
-      <View className="">
+      <View style={styles.searchBody}>
         {/* Header */}
         <SafeAreaView edges={["top"]} style={styles.headerSafeArea}>
           <SearchHeader />
         </SafeAreaView>
 
         {/* Search Result */}
-        <View className="">
+        <View style={styles.searchBody}>
           {currentFrame == AppConst.SearchFrameConst.IS_CATEGORY ? (
             <SimCateGory />
           ) : null}
@@ -1920,13 +1883,21 @@ const SearchScreen = ({ navigation, route }) => {
           ) : null}
 
           {currentFrame == AppConst.SearchFrameConst.IS_RESULT ? (
-            <View className="bg-white">
+            <View className="bg-white" style={styles.searchBody}>
               {/*CategoryFilter*/}
               <PriceFilter />
               {/*Networks*/}
               <NetworkFilter navi={navigation} />
+              {searchError ? (
+                <View style={{ padding: 16, backgroundColor: "#fff2f0" }}>
+                  <Text accessibilityRole="alert" style={{ color: "#a12016" }}>{searchError}</Text>
+                  <TouchableOpacity accessibilityRole="button" onPress={retrySearch} style={{ paddingVertical: 12 }}>
+                    <Text style={{ fontWeight: "bold" }}>Thử lại</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
 
-              <View style={{ height: "100%", position: "relative" }}>
+              <View style={styles.resultsViewport}>
                 {currentFilterPopUp === FILTER_POPUP_SUBSCRIPTION && (
                   <View
                     className="bg-stone-100"
@@ -2438,44 +2409,100 @@ const SearchScreen = ({ navigation, route }) => {
                   </View>
                 )}
                 <ScrollView
+                  style={styles.searchBody}
+                  contentContainerStyle={styles.resultsContent}
                   showsVerticalScrollIndicator={false}
                   showsHorizontalScrollIndicator={false}
                   overScrollMode="never"
                   keyboardShouldPersistTaps="always"
+                  scrollEventThrottle={16}
                   onScroll={({ nativeEvent }) => {
                     const { layoutMeasurement, contentOffset, contentSize } =
                       nativeEvent;
                     const isEndReached =
                       layoutMeasurement.height + contentOffset.y >=
-                      contentSize.height - 1;
+                      contentSize.height - 200;
                     if (isEndReached) {
                       console.log("reach end");
                       if (
-                        searchResult &&
-                        searchResult.length > 0 &&
-                        searchResult[0].nextID != 0
+                        canLoadMore && !isPaging
                       ) {
                         searchPaging();
                       }
                     }
                   }}
                 >
-                  {searchResult && searchResult.length == 0 ? (
+                  {!isSearching && !searchError && searchResult && searchResult.length == 0 ? (
                     <NoResultData />
                   ) : null}
                   <SearchResult />
+                  {isPaging ? (
+                    <ActivityIndicator style={{ padding: 16 }} color={argonTheme.COLORS.ERROR} />
+                  ) : canLoadMore ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={{ padding: 16, alignItems: "center" }}
+                      onPress={() => searchPaging()}
+                    >
+                      <Text>Tải thêm SIM</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </ScrollView>
               </View>
             </View>
           ) : null}
         </View>
       </View>
+      <SimOwnerDetailsModal
+        visible={isOwnerDetailsVisible}
+        simNumber={activeOwnerSim?.simNumber || ""}
+        owners={ownerDetails}
+        loading={isLoadingOwners}
+        error={ownerDetailsError}
+        onClose={CloseOwnerDetails}
+        onBuy={(owner) =>
+          requireLogin(() => {
+            CloseOwnerDetails();
+            navigateToSimOrder(navigation, owner, activeOwnerSim);
+          })
+        }
+        onBuyAgentSim={(sim) =>
+          requireLogin(() => {
+            CloseOwnerDetails();
+            navigateToSimOrder(
+              navigation,
+              {
+                simId: sim.id,
+                simNumber: sim.simNumber,
+                retailPrice: sim.simPrice,
+                network: sim.network,
+              },
+              sim,
+            );
+          })
+        }
+        onLoadAgentSims={getAgentSimList}
+      />
     </View>
   );
 };
 
 //STYLE
 const styles = StyleSheet.create({
+  searchBody: {
+    flex: 1,
+    minHeight: 0,
+  },
+  resultsViewport: {
+    flex: 1,
+    minHeight: 0,
+    position: "relative",
+  },
+  resultsContent: {
+    // Keep space after the last SIM even when the paging footer disappears.
+    // The non-absolute bottom tab bar already reserves its own safe-area height.
+    paddingBottom: 24,
+  },
   headerSafeArea: {
     backgroundColor: argonTheme.COLORS.ERROR,
   },

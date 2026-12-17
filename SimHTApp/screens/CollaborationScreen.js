@@ -7,7 +7,6 @@ import {
   TextInput,
   StyleSheet,
   SafeAreaView,
-  ToastAndroid,
 } from "react-native";
 import { AppConst } from "../constants/AppConst";
 import { argonTheme } from "../constants";
@@ -18,6 +17,7 @@ import {
   responsiveWidth,
   responsiveFontSize,
 } from "react-native-responsive-dimensions";
+import { showAppMessage } from "../utils/showAppMessage";
 
 const CollaborationScreen = ({ navigation }) => {
   useFocusEffect(
@@ -57,11 +57,7 @@ const CollaborationScreen = ({ navigation }) => {
       if (codeJoin != "") {
         RequestJoinGroup(codeJoin);
       } else {
-        ToastAndroid.showWithGravity(
-          "Vui Lòng Kiểm Tra Mã Yêu Cầu!",
-          ToastAndroid.SHORT,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage("Vui Lòng Kiểm Tra Mã Yêu Cầu!");
       }
     };
     return (

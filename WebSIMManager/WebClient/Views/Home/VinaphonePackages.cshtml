@@ -1,0 +1,204 @@
+@model WebClient.Models.VinaphonePackagesPageModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Gói cước Vinaphone";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+    var vietnamese = CultureInfo.GetCultureInfo("vi-VN");
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/vinaphone-packages.css" asp-append-version="true" />
+}
+
+<section class="vnp-page" aria-labelledby="vnp-title">
+    <div class="vnp-shell">
+        <div class="vnp-hero">
+            <span class="vnp-brand"><i class="bi bi-stars" aria-hidden="true"></i> VINAPHONE</span>
+            <h1 id="vnp-title">Chọn gói phù hợp</h1>
+            <p>Tra cứu ưu đãi dành cho thuê bao của bạn</p>
+        </div>
+
+        <form class="vnp-search" method="get" asp-action="VinaphonePackages" asp-controller="Home" role="search">
+            <label class="visually-hidden" for="vnp-sim-number">Số điện thoại Vinaphone</label>
+            <div class="vnp-search-field">
+                <i class="bi bi-telephone" aria-hidden="true"></i>
+                <input id="vnp-sim-number" name="simNumber" type="tel" inputmode="tel"
+                       autocomplete="tel" placeholder="Nhập số điện thoại Vinaphone"
+                       value="@Model.SimNumber" maxlength="20" required />
+                <button id="vnp-clear" type="button" aria-label="Xóa số điện thoại" hidden>
+                    <i class="bi bi-x-circle-fill" aria-hidden="true"></i>
+                </button>
+            </div>
+            <button class="vnp-search-button" type="submit">
+                <i class="bi bi-search" aria-hidden="true"></i> Tra cứu
+            </button>
+        </form>
+
+        <div id="vnp-loading" class="vnp-loading" role="status" aria-live="polite" hidden>
+            <div class="vnp-loading-card">
+                <span class="vnp-loading-spinner" aria-hidden="true"></span>
+                <strong>Đang tra cứu gói cước...</strong>
+                <span>Vui lòng chờ trong giây lát.</span>
+            </div>
+        </div>
+
+        @if (!Model.HasSearched)
+        {
+            <div class="vnp-intro" role="status">
+                <span class="vnp-intro-icon" aria-hidden="true"><i class="bi bi-search"></i></span>
+                <div>
+                    <h2>Tra cứu gói cước của bạn</h2>
+                    <p>Nhập số Vinaphone để xem ưu đãi và cách đăng ký.</p>
+                </div>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="vnp-message vnp-error" role="alert">@Model.ErrorMessage</div>
+        }
+
+        @if (Model.HasSearched && string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="vnp-results-heading">
+                <div>
+                    <span class="vnp-eyebrow">DÀNH RIÊNG CHO BẠN</span>
+                    <h2>Gói cước phù hợp</h2>
+                </div>
+                <span class="vnp-count" aria-label="@Model.Packages.Count gói cước">@Model.Packages.Count</span>
+            </div>
+
+            @if (Model.Packages.Count == 0)
+            {
+                <div class="vnp-message vnp-empty" role="status">
+                    Chưa có gói cước phù hợp hoặc chưa thể tra cứu lúc này. Vui lòng kiểm tra số và thử lại.
+                </div>
+            }
+            else
+            {
+                <div class="vnp-results-grid">
+                    @foreach (var package in Model.Packages)
+                    {
+                        var rawPrice = package.price?.Trim() ?? "";
+                        var hasPrice = decimal.TryParse(rawPrice, NumberStyles.Number,
+                            CultureInfo.InvariantCulture, out var price)
+                            || decimal.TryParse(rawPrice, NumberStyles.Number, vietnamese, out price);
+                        var priceLabel = hasPrice ? $"{price.ToString("N0", vietnamese)} đ" : rawPrice;
+                        var period = package.chu_ky?.Trim() ?? "";
+                        var periodLabel = int.TryParse(period, out var months) ? $"{months} tháng" : period;
+
+                        <article class="vnp-card">
+                            <div class="vnp-card-head">
+                                <div class="vnp-signal" aria-hidden="true"><i class="bi bi-reception-4"></i></div>
+                                <div class="vnp-card-title">
+                                    <h3>@package.name</h3>
+                                    <span>Ưu đãi dành cho thuê bao</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(periodLabel))
+                                {
+                                    <span class="vnp-period">@periodLabel</span>
+                                }
+                            </div>
+
+                            <div class="vnp-summary">
+                                <i class="bi bi-check-lg" aria-hidden="true"></i>
+                                <p>@package.summary</p>
+                            </div>
+
+                            <div class="vnp-card-footer">
+                                <div>
+                                    <span class="vnp-price-label">CƯỚC PHÍ</span>
+                                    <strong class="vnp-price">@(string.IsNullOrEmpty(priceLabel) ? "Liên hệ" : priceLabel)</strong>
+                                </div>
+                                <button class="vnp-register" type="button"
+                                        data-package-name="@package.name"
+                                        aria-label="Đăng ký gói @package.name qua tin nhắn">
+                                    Đăng ký <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        }
+    </div>
+
+    <dialog id="vnp-sms-dialog" class="vnp-sms-dialog" aria-labelledby="vnp-sms-title">
+        <form method="dialog" class="vnp-dialog-close-form">
+            <button type="submit" class="vnp-dialog-close" aria-label="Đóng hướng dẫn">
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+        </form>
+        <span class="vnp-dialog-icon"><i class="bi bi-chat-dots" aria-hidden="true"></i></span>
+        <h2 id="vnp-sms-title">Hướng dẫn đăng ký gói</h2>
+        <p>Soạn tin nhắn theo cú pháp:</p>
+        <div id="vnp-sms-content" class="vnp-sms-content"></div>
+        <p>Gửi đến tổng đài <strong>888</strong>.</p>
+        <button id="vnp-copy-sms" class="vnp-copy-sms" type="button">Sao chép cú pháp</button>
+    </dialog>
+</section>
+
+@section Scripts {
+    <script>
+        (() => {
+            document.getElementById('goi-cuoc-vinaphone')?.classList.add('active');
+            const input = document.getElementById('vnp-sim-number');
+            const clear = document.getElementById('vnp-clear');
+            if (!input || !clear) return;
+            const sync = () => { clear.hidden = input.value.length === 0; };
+            input.addEventListener('input', sync);
+            clear.addEventListener('click', () => { input.value = ''; sync(); input.focus(); });
+            sync();
+
+            const searchForm = document.querySelector('.vnp-search');
+            const searchButton = searchForm?.querySelector('.vnp-search-button');
+            const loading = document.getElementById('vnp-loading');
+            searchForm?.addEventListener('submit', (event) => {
+                if (!searchForm.checkValidity()) return;
+                if (!loading.hidden) {
+                    event.preventDefault();
+                    return;
+                }
+                loading.hidden = false;
+                searchButton.disabled = true;
+                searchForm.setAttribute('aria-busy', 'true');
+            });
+            window.addEventListener('pageshow', () => {
+                loading.hidden = true;
+                searchButton.disabled = false;
+                searchForm?.removeAttribute('aria-busy');
+            });
+
+            const dialog = document.getElementById('vnp-sms-dialog');
+            const smsContent = document.getElementById('vnp-sms-content');
+            const copyButton = document.getElementById('vnp-copy-sms');
+            document.querySelectorAll('.vnp-register').forEach(button => {
+                button.addEventListener('click', () => {
+                    const packageName = (button.dataset.packageName || '').trim();
+                    if (!packageName) return;
+                    const sms = `${packageName} DN 263011`;
+                    const userAgent = navigator.userAgent;
+                    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)
+                        || (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1);
+                    if (isMobile) {
+                        const separator = /iPhone|iPad|iPod/i.test(userAgent) ? '&' : '?';
+                        window.location.href = `sms:888${separator}body=${encodeURIComponent(sms)}`;
+                        return;
+                    }
+                    smsContent.textContent = sms;
+                    dialog.showModal();
+                });
+            });
+
+            copyButton?.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(smsContent.textContent || '');
+                    copyButton.textContent = 'Đã sao chép';
+                    setTimeout(() => { copyButton.textContent = 'Sao chép cú pháp'; }, 2000);
+                } catch {
+                    copyButton.textContent = 'Vui lòng chọn và sao chép cú pháp';
+                }
+            });
+        })();
+    </script>
+}

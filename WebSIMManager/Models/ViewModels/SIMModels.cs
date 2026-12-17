@@ -321,6 +321,16 @@ namespace Models.ViewModels
         public double simPrice { get; set; }
     }
 
+    public class SimOrderPriceCalculationModel
+    {
+        public List<SimInOrder> SimInOrders { get; set; } = new();
+        public double PriceOfSim { get; set; }
+        public int Discount { get; set; }
+        public double DiscountAmount { get; set; }
+        public double ESimFee { get; set; }
+        public double PriceOrder { get; set; }
+    }
+
     public class UpdateOrderStatusModel
     {
         public string orderIds { get; set; }

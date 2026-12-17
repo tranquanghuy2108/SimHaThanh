@@ -1,13 +1,11 @@
 
-import React, { createContext, useState, useContext } from "react";
+import React, { createContext, useState, useContext, useEffect } from "react";
 import axios from "axios";
 import Config from "../constants/Config";
 import { AuthContext } from "./AuthContext";
 import { SetLoadingContext } from "./SetLoadingContext";
-import {
-    ToastAndroid
-} from "react-native";
 import { AppConst } from "../constants/AppConst";
+import { showAppMessage } from "../utils/showAppMessage";
 const EscrowWalletContext = createContext();
 
 const EscrowWalletProvider = ({ children }) => {
@@ -16,11 +14,21 @@ const EscrowWalletProvider = ({ children }) => {
     const { SetLoading } = useContext(SetLoadingContext);
 
     const [moneyEscrowData, SetMoneyEscrowState] = useState(0);
+    const [escrowHistoryData, SetEscrowHistoryState] = useState(/** @type {import("../models/api").CashBookModel[]} */ ([]));
 
-    const [escrowHistoryData, SetEscrowHistoryState] = useState([]);
+    useEffect(() => {
+      if (!userToken) {
+        SetMoneyEscrowState(0);
+        SetEscrowHistoryState([]);
+      }
+    }, [userToken]);
 
     //GetMoneyEscrow
     const GetMoneyEscrow = () => {
+        if (!userInfos?.id || !userToken) {
+            SetMoneyEscrowState(0);
+            return false;
+        }
  
         axios.post(Config.BASE_URL + '/api/CashBook/tien-trong-quy',
             userInfos.id
@@ -103,28 +111,16 @@ const EscrowWalletProvider = ({ children }) => {
           );
             
           if (response.data.code === "1") {
-            ToastAndroid.showWithGravity(
-              response.data.message,
-              ToastAndroid.SHORT,
-              ToastAndroid.BOTTOM
-            );
+            showAppMessage(response.data?.message || "Thao tác thành công.");
             SetLoading(false);
             return true;
           } else {
-            ToastAndroid.showWithGravity(
-              `Thao tác thất bại. ${response.data.message}`,
-              ToastAndroid.SHORT,
-              ToastAndroid.BOTTOM
-            );
+            showAppMessage(`Thao tác thất bại. ${response.data?.message || "Vui lòng thử lại."}`);
             SetLoading(false);
             return false;
           }
         } catch (error) {
-          ToastAndroid.showWithGravity(
-            `Thao tác thất bại!`,
-            ToastAndroid.SHORT,
-            ToastAndroid.BOTTOM
-          );
+          showAppMessage(`Thao tác thất bại!`);
           SetLoading(false);
           return false;
         }

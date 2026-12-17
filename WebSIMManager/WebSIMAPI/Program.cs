@@ -39,7 +39,8 @@ services.AddAuthentication(options =>
             (Encoding.UTF8.GetBytes(builder.Configuration["Settings:Key"])),
         ValidateIssuer = true,
         ValidateAudience = true,
-        ValidateLifetime = false,
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.FromMinutes(1),
         ValidateIssuerSigningKey = true
     };
 }).AddIdentityCookies(o => { }); ;
@@ -92,26 +93,22 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 services.AddCors(options =>
 {
-    options.AddPolicy(name: "MyPolicy",
-        policy =>
-        {
-            policy.WithOrigins("http://example.com",
-                    "http://localhost:5205",
-                    "http://8.219.203.220:81")
-                .WithMethods("PUT", "DELETE", "GET", "POST");
-        });
+    options.AddPolicy("MyPolicy", policy =>
+        policy.WithOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
+            .AllowAnyHeader()
+            .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE"));
 });  
 
 var app = builder.Build();
 app.UseHttpsRedirection();
-app.MapGet("/security/getMessage", () => "Hello World!").RequireAuthorization();
-app.UseSwagger();
-app.UseSwaggerUI();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+app.UseRouting();
+app.UseCors("MyPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
-app.UseCors(builder => builder
-     .AllowAnyOrigin()
-     .AllowAnyMethod()
-     .AllowAnyHeader());
 app.Run();

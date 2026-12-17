@@ -1,11 +1,13 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Commons.Helper;
 using Commons.Models;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Commons.CallAPIs
 {
@@ -14,13 +16,47 @@ namespace Commons.CallAPIs
         //private static readonly string _URL = "https://sandboxpay.vnptmedia.vn/rest/collection/v2.0.0/inquire_commom";
         //private static readonly string _URL_BILL = "https://sandboxpay.vnptmedia.vn/rest/collection/v2.0.0/inquire_commom";
         private static string _URL =
-            "https://apigw-stag.vnpt-tsc.vn/apigw/collection-api/rest/collection/v2.0.0";
+            "https://apigw-stag.vnpt-tsc.vn/apigw/collection-api/rest/collection/v2.0.0/inquire_commom";
         private static string _URL_BILL =
-            "https://apigw-stag.vnpt-tsc.vn/apigw/collection-api/rest/collection/v2.0.0";
-        private static string _PARTNER_ID = "262897";
-        private static string _PRIVATE_KEY = "ed96fee1afdcde6639923d1f07578f8e";
+            "https://apigw-stag.vnpt-tsc.vn/apigw/collection-api/rest/collection/v2.0.0/pay_bill";
+        private static string _PARTNER_ID = "263011";
+        private static string _PRIVATE_KEY = "c3573afd77b60df87321f419e9f7f8c82aca12";
         private static string _BEAR_TOKEN = "2d2b21aa6572d237236e8ca92434224c";
-        private static HttpClient client = new HttpClient();
+        private static readonly HttpClient client = new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+        };
+
+        private static string NewTransactionId() => Guid.NewGuid().ToString("N");
+
+        private static string NewTransactionTime() =>
+            DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+
+        private static async Task<string> PostAsync<T>(string url, string token, T body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                token
+            );
+            request.Content = new StringContent(
+                JsonConvert.SerializeObject(body),
+                Encoding.UTF8,
+                "application/json"
+            );
+            using var response = await client.SendAsync(request);
+            response.EnsureSuccessStatusCode();
+            var content = await response.Content.ReadAsStringAsync();
+            var envelope = JObject.Parse(content);
+            if ((string?)envelope["RESPONSE_CODE"] != "00")
+                throw new InvalidOperationException(
+                    $"VNPT gateway error: {(string?)envelope["RESPONSE_CODE"]} {(string?)envelope["DESCRIPTION"]}"
+                );
+            var output = envelope["DATA_OUTPUT"] ?? envelope["OPTIONS"];
+            if (output != null && (int?)JObject.Parse((string)output)["errorCode"] != 0)
+                throw new InvalidOperationException("VNPT business operation failed.");
+            return content;
+        }
 
         public static async Task SetKeyVNPTAPI(
             string url,
@@ -52,7 +88,7 @@ namespace Commons.CallAPIs
                 requestAPI.PARTNER_ID = _PARTNER_ID;
                 requestAPI.SERVICE_ID = "251";
                 requestAPI.SERVICE_PROVIDER_ID = "VNP";
-                requestAPI.TRANS_REQUEST_ID = "20051201a3aa31a2";
+                requestAPI.TRANS_REQUEST_ID = NewTransactionId();
                 requestAPI.CHANNEL_ID = "1";
                 //
                 var dataInput = new getNumberSearchDataInput();
@@ -64,7 +100,7 @@ namespace Commons.CallAPIs
                 dataInput.partner_accountID = _PARTNER_ID;
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
-                requestAPI.TRANS_DATE_TIME = "20210915154100";
+                requestAPI.TRANS_DATE_TIME = NewTransactionTime();
                 requestAPI.SECURE_CODE = Endcode.getHashSha256(
                     requestAPI.ACTION
                         + "|"
@@ -87,11 +123,7 @@ namespace Commons.CallAPIs
                         + _PRIVATE_KEY
                 );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
-                    _URL,
-                    _BEAR_TOKEN,
-                    requestAPI
-                );
+                string response = await PostAsync(_URL, _BEAR_TOKEN, requestAPI);
                 var dataOutput = JsonConvert
                     .DeserializeObject<VNPTAPIResponse>(response)
                     .DATA_OUTPUT;
@@ -105,8 +137,10 @@ namespace Commons.CallAPIs
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Error: " + ex);
-                return new List<SearchSim_DATA_ITEM>();
+                throw new InvalidOperationException(
+                    "VNPT SIM search failed; availability is unknown.",
+                    ex
+                );
             }
         }
 
@@ -121,14 +155,14 @@ namespace Commons.CallAPIs
                 requestAPI.PARTNER_ID = _PARTNER_ID;
                 requestAPI.SERVICE_ID = "252";
                 requestAPI.SERVICE_PROVIDER_ID = "VNP";
-                requestAPI.TRANS_REQUEST_ID = "200512017771119132";
+                requestAPI.TRANS_REQUEST_ID = NewTransactionId();
                 requestAPI.CHANNEL_ID = "1";
                 //
                 var dataInput = new GetListInProduct_DATA_INPUT();
                 dataInput.partner_accountID = _PARTNER_ID;
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
-                requestAPI.TRANS_DATE_TIME = "20210915154100";
+                requestAPI.TRANS_DATE_TIME = NewTransactionTime();
                 requestAPI.SECURE_CODE = Endcode.getHashSha256(
                     requestAPI.ACTION
                         + "|"
@@ -151,11 +185,7 @@ namespace Commons.CallAPIs
                         + _PRIVATE_KEY
                 );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
-                    _URL,
-                    _BEAR_TOKEN,
-                    requestAPI
-                );
+                string response = await PostAsync(_URL, _BEAR_TOKEN, requestAPI);
                 var dataOutput = JsonConvert
                     .DeserializeObject<VNPTAPIResponse>(response)
                     .DATA_OUTPUT;
@@ -189,7 +219,7 @@ namespace Commons.CallAPIs
                 requestAPI.PARTNER_ID = _PARTNER_ID;
                 requestAPI.SERVICE_ID = "252";
                 requestAPI.SERVICE_PROVIDER_ID = "VNP";
-                requestAPI.TRANS_REQUEST_ID = "20051201a333611134442";
+                requestAPI.TRANS_REQUEST_ID = NewTransactionId();
                 requestAPI.CHANNEL_ID = "1";
                 //
                 var dataInput = new GetListByCategory_DATA_INPUT();
@@ -197,7 +227,7 @@ namespace Commons.CallAPIs
                 dataInput.parent_id = parentId;
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
-                requestAPI.TRANS_DATE_TIME = "20210915154100";
+                requestAPI.TRANS_DATE_TIME = NewTransactionTime();
                 requestAPI.SECURE_CODE = Endcode.getHashSha256(
                     requestAPI.ACTION
                         + "|"
@@ -220,11 +250,7 @@ namespace Commons.CallAPIs
                         + _PRIVATE_KEY
                 );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
-                    _URL,
-                    _BEAR_TOKEN,
-                    requestAPI
-                );
+                string response = await PostAsync(_URL, _BEAR_TOKEN, requestAPI);
                 var dataOutput = JsonConvert
                     .DeserializeObject<VNPTAPIResponse>(response)
                     .DATA_OUTPUT;
@@ -258,7 +284,7 @@ namespace Commons.CallAPIs
                 requestAPI.PARTNER_ID = _PARTNER_ID;
                 requestAPI.SERVICE_ID = "252";
                 requestAPI.SERVICE_PROVIDER_ID = "VNP";
-                requestAPI.TRANS_REQUEST_ID = "2005120135311553";
+                requestAPI.TRANS_REQUEST_ID = NewTransactionId();
                 requestAPI.CHANNEL_ID = "1";
                 //
                 var dataInput = new GetAvailablePersonalizedPackages_DATA_INPUT();
@@ -266,7 +292,7 @@ namespace Commons.CallAPIs
                 dataInput.msisdn = msisdn;
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
-                requestAPI.TRANS_DATE_TIME = "20210915154100";
+                requestAPI.TRANS_DATE_TIME = NewTransactionTime();
                 requestAPI.SECURE_CODE = Endcode.getHashSha256(
                     requestAPI.ACTION
                         + "|"
@@ -289,11 +315,7 @@ namespace Commons.CallAPIs
                         + _PRIVATE_KEY
                 );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
-                    _URL,
-                    _BEAR_TOKEN,
-                    requestAPI
-                );
+                string response = await PostAsync(_URL, _BEAR_TOKEN, requestAPI);
                 var dataOutput = JsonConvert
                     .DeserializeObject<VNPTAPIResponse>(response)
                     .DATA_OUTPUT;
@@ -328,7 +350,7 @@ namespace Commons.CallAPIs
                 requestAPI.PARTNER_ID = _PARTNER_ID;
                 requestAPI.SERVICE_ID = "252";
                 requestAPI.SERVICE_PROVIDER_ID = "VNP";
-                requestAPI.TRANS_REQUEST_ID = "2005120135311553";
+                requestAPI.TRANS_REQUEST_ID = NewTransactionId();
                 requestAPI.CHANNEL_ID = "1";
                 //
                 var dataInput = new RegiterPackages_DATA_INPUT();
@@ -338,7 +360,7 @@ namespace Commons.CallAPIs
                 dataInput.type = 0;
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
-                requestAPI.TRANS_DATE_TIME = "20210915154100";
+                requestAPI.TRANS_DATE_TIME = NewTransactionTime();
                 requestAPI.SECURE_CODE = Endcode.getHashSha256(
                     requestAPI.ACTION
                         + "|"
@@ -361,11 +383,7 @@ namespace Commons.CallAPIs
                         + _PRIVATE_KEY
                 );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
-                    _URL,
-                    _BEAR_TOKEN,
-                    requestAPI
-                );
+                string response = await PostAsync(_URL, _BEAR_TOKEN, requestAPI);
                 var dataOutput = JsonConvert
                     .DeserializeObject<VNPTAPIResponse>(response)
                     .DATA_OUTPUT;
@@ -399,7 +417,7 @@ namespace Commons.CallAPIs
                 requestAPI.SERVICE_PROVIDER_ID = "VNP";
                 requestAPI.PAYMENT_CODE = "1";
                 requestAPI.CHANNEL_ID = "1";
-                requestAPI.TRANS_REQUEST_ID = "2019912142554433";
+                requestAPI.TRANS_REQUEST_ID = NewTransactionId();
                 requestAPI.ADDITIONAL_INFO = "ADDITIONAL_INFO";
                 //
                 var options = new PayBill_OPTIONS();
@@ -418,7 +436,7 @@ namespace Commons.CallAPIs
                 billDetail.INFO = "201";
                 requestAPI.BILL_DETAIL = "[" + JsonConvert.SerializeObject(billDetail) + "]";
                 //
-                requestAPI.TRANS_DATE_TIME = "20190620101832";
+                requestAPI.TRANS_DATE_TIME = NewTransactionTime();
 
                 requestAPI.SECURE_CODE = Endcode.getHashSha256(
                     requestAPI.ACTION
@@ -452,11 +470,7 @@ namespace Commons.CallAPIs
                         + _PRIVATE_KEY
                 );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIPAYMENTRequest>(
-                    _URL_BILL,
-                    _BEAR_TOKEN,
-                    requestAPI
-                );
+                string response = await PostAsync(_URL_BILL, _BEAR_TOKEN, requestAPI);
                 var dataOutput = JsonConvert
                     .DeserializeObject<VNPTAPIPAYMENTResponse>(response)
                     .OPTIONS;
@@ -484,14 +498,14 @@ namespace Commons.CallAPIs
                 requestAPI.PARTNER_ID = _PARTNER_ID;
                 requestAPI.SERVICE_ID = "251";
                 requestAPI.SERVICE_PROVIDER_ID = "VNP";
-                requestAPI.TRANS_REQUEST_ID = "20051201a3aa31a21";
+                requestAPI.TRANS_REQUEST_ID = NewTransactionId();
                 requestAPI.CHANNEL_ID = "1";
                 //
                 var dataInput = new GetListInProduct_DATA_INPUT();
                 dataInput.partner_accountID = _PARTNER_ID;
                 requestAPI.DATA_INPUT = JsonConvert.SerializeObject(dataInput);
 
-                requestAPI.TRANS_DATE_TIME = "20210915154100";
+                requestAPI.TRANS_DATE_TIME = NewTransactionTime();
                 requestAPI.SECURE_CODE = Endcode.getHashSha256(
                     requestAPI.ACTION
                         + "|"
@@ -514,11 +528,7 @@ namespace Commons.CallAPIs
                         + _PRIVATE_KEY
                 );
 
-                string response = await HttpClientHelper.HttpPost<VNPTAPIRequest>(
-                    _URL,
-                    _BEAR_TOKEN,
-                    requestAPI
-                );
+                string response = await PostAsync(_URL, _BEAR_TOKEN, requestAPI);
                 var dataOutput = JsonConvert
                     .DeserializeObject<VNPTAPIResponse>(response)
                     .DATA_OUTPUT;

@@ -17,7 +17,7 @@ const TERMS_SECTIONS = [
   {
     title: "1. Giới thiệu",
     paragraphs: [
-      "Sim Hà Thành tôn trọng và tận tâm bảo vệ sự riêng tư của người dùng. Chính sách bảo vệ riêng tư này nhằm giải quyết những thông tin nhận biết cá nhân (sau đây gọi là “Dữ liệu”) có thể được chúng tôi thu thập.",
+      "Sim Hà Thành tôn trọng và tận tâm bảo vệ sự riêng tư của người dùng. Chính sách quyền riêng tư này giải thích những thông tin nhận biết cá nhân (sau đây gọi là “Dữ liệu”) có thể được chúng tôi thu thập.",
       "Chính sách này không áp dụng đối với các bên thứ ba mà chúng tôi không kiểm soát hoặc những người không phải nhân viên, đại lý của chúng tôi hoặc nằm ngoài quyền kiểm soát của chúng tôi.",
       "Vui lòng đọc kỹ Điều khoản sử dụng để hiểu rõ các hành vi được phép và không được phép thực hiện trên hệ thống Sim Hà Thành.",
     ],
@@ -33,7 +33,7 @@ const TERMS_SECTIONS = [
     title: "3. Sử dụng dữ liệu",
     paragraphs: [
       "Chúng tôi có thể sử dụng Dữ liệu để tùy biến và cải tiến dịch vụ. Chúng tôi nỗ lực để Dữ liệu của bạn không bị bên thứ ba khai thác, trừ các trường hợp sau:",
-      "• Được quy định trong Chính sách bảo vệ riêng tư này.",
+      "• Được quy định trong Chính sách quyền riêng tư này.",
       "• Có sự chấp thuận của bạn, chẳng hạn đồng ý hoặc chấm dứt chia sẻ Dữ liệu.",
       "• Một dịch vụ do hệ thống cung cấp yêu cầu tương tác với bên thứ ba, hoặc theo quy trình hành pháp hay luật pháp.",
       "• Chúng tôi phát hiện việc sử dụng hệ thống vi phạm chính sách riêng tư, điều khoản sử dụng hoặc hướng dẫn nhằm bảo vệ quyền lợi và tài sản hợp pháp của Sim Hà Thành.",
@@ -50,7 +50,7 @@ const TERMS_SECTIONS = [
   {
     title: "5. Thay đổi điều khoản",
     paragraphs: [
-      "Chúng tôi có thể thay đổi các điều khoản của Chính sách bảo vệ riêng tư để phù hợp điều kiện thực tế. Với thay đổi quan trọng, chúng tôi sẽ thông báo trên hệ thống hoặc gửi email đến địa chỉ bạn đã cung cấp.",
+      "Chúng tôi có thể thay đổi Chính sách quyền riêng tư và Điều khoản sử dụng để phù hợp điều kiện thực tế. Với thay đổi quan trọng, chúng tôi sẽ thông báo trên hệ thống hoặc gửi email đến địa chỉ bạn đã cung cấp.",
     ],
   },
   {
@@ -71,7 +71,21 @@ const TERMS_SECTIONS = [
 
 export const TermsAndCommunityContent = () => (
   <>
-    {TERMS_SECTIONS.map((section) => (
+    <Text style={styles.documentHeading}>Chính sách quyền riêng tư</Text>
+    {TERMS_SECTIONS.slice(0, 6).map((section) => (
+      <View key={section.title} style={styles.section}>
+        <Text style={styles.sectionTitle}>{section.title}</Text>
+        {section.paragraphs.map((paragraph) => (
+          <Text key={paragraph} style={styles.paragraph}>
+            {paragraph}
+          </Text>
+        ))}
+      </View>
+    ))}
+    <Text style={styles.documentHeading}>
+      Điều khoản sử dụng & Quy tắc cộng đồng
+    </Text>
+    {TERMS_SECTIONS.slice(6).map((section) => (
       <View key={section.title} style={styles.section}>
         <Text style={styles.sectionTitle}>{section.title}</Text>
         {section.paragraphs.map((paragraph) => (
@@ -113,7 +127,9 @@ const CommunityGuidelinesModal = ({
   <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
     <View style={styles.backdrop}>
       <View style={styles.sheet}>
-        <Text style={styles.title}>Điều khoản sử dụng ứng dụng</Text>
+        <Text style={styles.title}>
+          Chính sách quyền riêng tư & Điều khoản sử dụng
+        </Text>
         <ScrollView
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator
@@ -169,6 +185,13 @@ const styles = StyleSheet.create({
   },
   section: {
     marginBottom: 8,
+  },
+  documentHeading: {
+    color: argonTheme.COLORS.ERROR,
+    fontSize: 18,
+    fontWeight: "700",
+    marginBottom: 10,
+    marginTop: 10,
   },
   sectionTitle: {
     color: argonTheme.COLORS.ERROR,

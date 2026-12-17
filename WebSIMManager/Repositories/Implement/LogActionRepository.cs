@@ -79,7 +79,6 @@ namespace Repositories.Implement
                 _dataEntity.UpdateTime = DateTime.Now;
 
                 _context.LogActions.Add(_dataEntity);
-                _context.SaveChanges();
                 return _context.SaveChanges();
             }
             catch (Exception e)

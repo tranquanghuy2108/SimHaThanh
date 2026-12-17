@@ -22,15 +22,18 @@ namespace WebSIMAPI.Controllers
         }
 
         [HttpPost("get-installment-config")]
+        [ProducesResponseType(typeof(InstallmentSimConfigModel), 200)]
         public InstallmentSimConfigModel GetInstallmentConfig()
         {
             return _systemConfigRepository.GetInstallmentSimConfig();
         }
 
         [HttpPost("ds-sim-tra-gop")]
-        public List<InstallmentSimViewModel> GetInstallmentSim(Guid userId)
+        [ProducesResponseType(typeof(List<InstallmentSimViewModel>), 200)]
+        public IActionResult GetInstallmentSim(Guid userId)
         {
-            return _simorderRepository.GetInstallmentOrder(userId);
+            if (!Guid.TryParse(User.FindFirst("Id")?.Value, out var currentUserId)) return Unauthorized();
+            return Ok(_simorderRepository.GetInstallmentOrder(currentUserId));
         }
 
     }

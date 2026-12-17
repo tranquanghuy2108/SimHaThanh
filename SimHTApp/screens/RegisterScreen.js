@@ -310,11 +310,11 @@ const RegisterScreen = ({ navigation }) => {
                 <Text style={styles.termsText}>Tôi đồng ý với </Text>
                 <TouchableOpacity
                   accessibilityRole="link"
-                  accessibilityLabel="Mở điều khoản sử dụng ứng dụng"
+                  accessibilityLabel="Mở chính sách quyền riêng tư và điều khoản sử dụng"
                   onPress={() => setTermsVisible(true)}
                 >
                   <Text style={styles.termsLink}>
-                    Điều khoản sử dụng ứng dụng
+                    Chính sách quyền riêng tư & Điều khoản sử dụng
                   </Text>
                 </TouchableOpacity>
               </View>

@@ -1,20 +1,28 @@
-import React, { createContext, useState, useContext } from "react";
+import React, { createContext, useState, useContext, useEffect } from "react";
 import axios from "axios";
 import Config from "../constants/Config";
 import { AuthContext } from "./AuthContext";
 import { SetLoadingContext } from "./SetLoadingContext";
-import { ToastAndroid } from "react-native";
+import { showAppMessage } from "../utils/showAppMessage";
 const AutionContext = createContext();
 
 const AutionProvider = ({ children }) => {
   const { userInfos, userToken } = useContext(AuthContext);
   const { SetLoading } = useContext(SetLoadingContext);
   //
-
-  const [currentAuctionData, SetCurrentAuctionState] = useState(null);
-  const [myAuctionData, SetMyAuctionState] = useState(null);
-  const [allAuctionData, SetAllAuctionState] = useState(null);
+  const [currentAuctionData, SetCurrentAuctionState] = useState(/** @type {import("../models/api").AuctionViewModel[] | null} */ (null));
+  const [myAuctionData, SetMyAuctionState] = useState(/** @type {import("../models/api").AuctionViewModel[] | null} */ (null));
+  const [allAuctionData, SetAllAuctionState] = useState(/** @type {import("../models/api").AuctionViewModel[] | null} */ (null));
   const [pageIndex, SetPageIndexState] = useState(1);
+
+  useEffect(() => {
+    if (!userToken) {
+      SetCurrentAuctionState(null);
+      SetMyAuctionState(null);
+      SetAllAuctionState(null);
+      SetPageIndexState(1);
+    }
+  }, [userToken]);
 
   async function processAsyncTask(responseArray) {
     try {
@@ -84,26 +92,35 @@ const AutionProvider = ({ children }) => {
   };
 
   //
-  const GetMyAuction = () => {
+  const GetMyAuction = async () => {
+    if (!userInfos?.id || !userToken) {
+      SetMyAuctionState([]);
+      return false;
+    }
+
     SetLoading(true);
-    axios
-      .post(Config.BASE_URL + `/api/auction/get-my-auction`, userInfos.id, {
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          Authorization: "Bearer " + userToken,
+    try {
+      const response = await axios.post(
+        Config.BASE_URL + `/api/auction/get-my-auction`,
+        userInfos.id,
+        {
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + userToken,
+          },
         },
-      })
-      .then((response) => {
-        SetMyAuctionState(response.data.data);
-        SetLoading(false);
-        return true;
-      })
-      .catch((error) => {
-        SetMyAuctionState(null);
-        SetLoading(false);
-        return false;
-      });
+      );
+      SetMyAuctionState(
+        Array.isArray(response.data?.data) ? response.data.data : [],
+      );
+      return true;
+    } catch (error) {
+      SetMyAuctionState(null);
+      return false;
+    } finally {
+      SetLoading(false);
+    }
   };
 
   const Bidding = (auctionID, price) => {
@@ -128,31 +145,19 @@ const AutionProvider = ({ children }) => {
       )
       .then((response) => {
         if (response.data.code === "1") {
-          ToastAndroid.showWithGravity(
-            "Tham gia đấu giá thành công!",
-            ToastAndroid.SHORT,
-            ToastAndroid.BOTTOM,
-          );
+          showAppMessage("Tham gia đấu giá thành công!");
           GetMyAuction();
           GetAllAuction();
           GetCurrentAuction();
         } else {
-          ToastAndroid.showWithGravity(
-            `Tham gia thất bại. ${response.data.message}`,
-            ToastAndroid.LONG,
-            ToastAndroid.BOTTOM,
-          );
+          showAppMessage(`Tham gia thất bại. ${response.data?.message || "Vui lòng thử lại."}`, { duration: "long" });
         }
 
         SetLoading(false);
         return true;
       })
       .catch((error) => {
-        ToastAndroid.showWithGravity(
-          `Tham gia thất bại. ${error.response.data.message}`,
-          ToastAndroid.LONG,
-          ToastAndroid.BOTTOM,
-        );
+        showAppMessage(`Tham gia thất bại. ${error.response?.data?.message || "Vui lòng thử lại."}`, { duration: "long" });
         SetLoading(false);
         return false;
       });
@@ -186,7 +191,7 @@ const AutionProvider = ({ children }) => {
         return true;
       })
       .catch((error) => {
-        SetPageIndexState([]);
+        SetPageIndexState(1);
         SetLoading(false);
         return false;
       });
@@ -217,7 +222,7 @@ const AutionProvider = ({ children }) => {
         return true;
       })
       .catch((error) => {
-        SetPageIndexState([]);
+        SetPageIndexState(1);
         SetLoading(false);
         return false;
       });

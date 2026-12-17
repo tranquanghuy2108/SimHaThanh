@@ -1,7 +1,7 @@
 import React, { useEffect, useContext, useState } from "react";
 import { StyleSheet, TouchableOpacity, View, Text } from "react-native";
 import { MySimContext } from "../context/MySimContext";
-import { Checkbox } from "galio-framework";
+import { argonTheme } from "../constants";
 import {
   responsiveHeight,
   responsiveWidth,
@@ -50,7 +50,7 @@ const MySimEmphasizFilter = (prop) => {
           styles.button,
           activeButton === "highlight" && styles.activeButton,
         ]}
-        className="flex-1 ml-7"
+        className="flex-1"
         onPress={() => {
           handleButtonPress("highlight");
           handleEmphasis();
@@ -117,12 +117,7 @@ const MySimEmphasizFilter = (prop) => {
   };
 
   return (
-    <View className="flex-row justify-center items-center border-b border-stone-300">
-      <Checkbox
-        className="mx-3"
-        color="warning"
-        style={{ width: 2, height: 5 }}
-      />
+    <View style={styles.filterBar}>
       <PriceEmphasis />
       <PriceLow />
       <PriceHigh />
@@ -131,6 +126,14 @@ const MySimEmphasizFilter = (prop) => {
 };
 
 const styles = StyleSheet.create({
+  filterBar: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#fff4f2",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "#f1c9c3",
+  },
   filterText: {
     fontSize: responsiveFontSize(2),
   },
@@ -150,15 +153,19 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   button: {
-    padding: 10,
+    minHeight: 48,
+    paddingHorizontal: 8,
+    paddingVertical: 12,
+    justifyContent: "center",
+    alignItems: "center",
     backgroundColor: "transparent",
   },
   activeButton: {
     borderBottomWidth: 2,
-    borderBottomColor: "#1183d2",
+    borderBottomColor: argonTheme.COLORS.ERROR,
   },
   activeText: {
-    color: "#1183d2",
+    color: argonTheme.COLORS.ERROR,
     fontSize: 14,
     fontWeight: "bold",
     textAlign: "center",
@@ -167,6 +174,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "bold",
     textAlign: "center",
+    color: "#656b73",
   },
 });
 export default MySimEmphasizFilter;

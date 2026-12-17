@@ -8,14 +8,20 @@ namespace Repositories.Interface
     public interface IAccountRepository
     {
         Task<ResponseDataModel<UserInfoAPIModels>> AuthenticateAPI(LoginRequest request, bool isCMS = true);
+        Task<ResponseDataModel<UserInfoAPIModels>> RefreshApiToken(string refreshToken);
+        Task<bool> RevokeApiToken(string refreshToken);
+        Task<(Guid SessionId, string RefreshToken)> CreateCmsSession(Guid userId);
+        Task<(Guid UserId, string UserName, bool IsStaff, string? RefreshToken)?> RefreshCmsSession(Guid sessionId, string refreshToken);
+        Task<bool> IsCmsSessionValid(Guid sessionId, Guid userId);
+        Task RevokeCmsSession(Guid sessionId, string? refreshToken = null);
         Task<ResponseDataModel<UserInfoModels>> Authenticate(LoginRequest request, bool isCMS = true);
         Task<bool> ForgotPassword(ForgotPassRequest request);
         Task<ResponseDataModel<string>> ChangePassword(ChangePasswordRequest request);
         int GetCountIPLogin(string ip);
         int ResetCountIPLogin(string ip); 
-        ResponseDataModel<string> Create(UserCreateRequest request, bool isCMS = true);
+        ResponseDataModel<string> Create(UserCreateRequest request, Guid createdBy, bool isCMS = true);
         ResponseDataModel<string> CreateUserMobile(UserMobileCreateRequest request);
-        ResponseDataModel<UserInfoModels> Update(UserEditRequest request, bool IsApp = false);
+        ResponseDataModel<UserInfoModels> Update(UserEditRequest request, Guid updatedBy, bool IsApp = false);
         ResponseDataModel<string> Delete(Guid Id, string userId);
         Task<List<UserViewModel>> GetAll();
         ResponseDataViewModel<UserViewModel> GetAllPaging(GetPagingRequest request);

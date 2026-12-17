@@ -104,7 +104,8 @@ namespace WebSIMManager.Controllers
                     return View(userInfo);
                 }
 
-                var result = _accountRepository.Create(userInfo, false);
+                var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                var result = _accountRepository.Create(userInfo, actorId, false);
                 if (result.Code == "1")
                 {
                     return RedirectToAction(nameof(Index));
@@ -151,7 +152,8 @@ namespace WebSIMManager.Controllers
                     return View(userInfo);
                 }
 
-                var result = _accountRepository.Update(userInfo);
+                var actorId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+                var result = _accountRepository.Update(userInfo, actorId);
 
                 if (result.Code == "1")
                 {

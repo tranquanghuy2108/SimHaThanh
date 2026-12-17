@@ -16,7 +16,9 @@ import { Block} from "galio-framework";
 
 import { Button, Icon, Input } from "../components";
 import { argonTheme } from "../constants";
+import { resetToGuestHome } from "../navigation/navigationRef";
 import { AuthContext } from "../context/AuthContext";
+import { SendBirdContext } from "../context/SendbirdContext";
 import { responsiveFontSize } from "react-native-responsive-dimensions";
 
 const { width, height } = Dimensions.get("screen");
@@ -37,6 +39,7 @@ export default function ChangePassword(props) {
   const [validateText, setValidateText] = useState(null);
 
   const { changePassword,logout } = useContext(AuthContext);
+  const { DisconnectChatReceiver } = useContext(SendBirdContext);
 
   const validateInput = async (password, newPassword, reNewPassword) => {
     setValidateText(null);
@@ -56,10 +59,9 @@ export default function ChangePassword(props) {
         var result = await changePassword(password, newPassword, reNewPassword);
         if(result){
           ResetInput();
-          props.navigation.goBack();
-          setTimeout(() => {
-            logout();
-          }, 300);
+          await DisconnectChatReceiver();
+          await logout();
+          resetToGuestHome();
         }
       }
     }

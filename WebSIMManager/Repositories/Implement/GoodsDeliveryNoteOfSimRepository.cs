@@ -9,6 +9,8 @@ using Commons.Enums;
 using Commons.Helper;
 using EFCoreMySQL.DataContext;
 using EFCoreMySQL.EntityModels;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Mvc;
 using Models.Requests;
 using Models.Responses;
@@ -23,11 +25,16 @@ namespace Repositories.Implement
     {
         private readonly SIMCenterDbContext _context;
         private readonly LogActionRepository _logAction;
+        private readonly ILogger<GoodsDeliveryNoteOfSimRepository> _logger;
 
-        public GoodsDeliveryNoteOfSimRepository(SIMCenterDbContext context)
+        public GoodsDeliveryNoteOfSimRepository(
+            SIMCenterDbContext context,
+            ILogger<GoodsDeliveryNoteOfSimRepository> logger
+        )
         {
             _context = context;
             _logAction = new(context);
+            _logger = logger;
         }
 
         public ResponseDataModel<string> Approved(
@@ -38,9 +45,10 @@ namespace Repositories.Implement
         {
             try
             {
+                var ids = NumericIdList.Parse(goodsDeliveryNoteOfSimIds);
                 var dataAppr = _context
                     .GoodsDeliveryNoteOfSim.Where(x =>
-                        goodsDeliveryNoteOfSimIds.Contains(x.Id.ToString())
+                        ids.Contains(x.Id)
                         && (
                             x.approvedStatus == ApprovedStatus.Waiting
                             || status == ApprovedStatus.Reject
@@ -165,6 +173,8 @@ namespace Repositories.Implement
         {
             try
             {
+                using var transaction = _context.Database.BeginTransaction();
+                string? paymentNotification = null;
                 var prefix = "PXSim";
                 var lastGDNS = _context
                     .GoodsDeliveryNoteOfSim.OrderByDescending(x => x.Id)
@@ -258,8 +268,7 @@ namespace Repositories.Implement
                         };
                         _context.DebtBanks.Add(dataBank);
                         var bank = _context.Banks.FirstOrDefault(x => x.Id == dataNew.BankId);
-                        _ = TelegramHelper.SendMessage(
-                            -4286160390,
+                        paymentNotification =
                             "Phiếu Xuất Sim: "
                                 + dataNew.Code
                                 + " vừa thanh toán online số tiền "
@@ -267,8 +276,7 @@ namespace Repositories.Implement
                                 + " vào tài khoản "
                                 + bank?.AccOwner
                                 + " - "
-                                + bank?.AccNumber
-                        );
+                                + bank?.AccNumber;
                     }
                     else
                     {
@@ -412,8 +420,7 @@ namespace Repositories.Implement
                         _context.DebtBanks.Add(dataBank);
 
                         var bank = _context.Banks.FirstOrDefault(x => x.Id == dataNew.BankId);
-                        _ = TelegramHelper.SendMessage(
-                            -4286160390,
+                        paymentNotification =
                             "Phiếu Xuất Sim: "
                                 + dataNew.Code
                                 + " vừa thanh toán online số tiền "
@@ -421,8 +428,7 @@ namespace Repositories.Implement
                                 + " vào tài khoản "
                                 + bank?.AccOwner
                                 + " - "
-                                + bank?.AccNumber
-                        );
+                                + bank?.AccNumber;
                     }
                     else
                     {
@@ -452,11 +458,11 @@ namespace Repositories.Implement
 
                 if (dataNew.OrderIds != null)
                 {
-                    var orderIds = dataNew.OrderIds.Split(',');
+                    var orderIds = NumericIdList.Parse(dataNew.OrderIds);
                     if (orderIds.Length > 0)
                     {
                         var orders = _context
-                            .SIMOrders.Where(x => orderIds.Contains(x.Id.ToString()))
+                            .SIMOrders.Where(x => orderIds.Contains(x.Id))
                             .ToList();
                         foreach (var order in orders)
                         {
@@ -489,6 +495,9 @@ namespace Repositories.Implement
                     OldData = "",
                 };
                 _logAction.InsertLogAction(logAction);
+                transaction.Commit();
+                if (paymentNotification != null)
+                    _ = TelegramHelper.SendMessage(-4286160390, paymentNotification);
                 if (result > 0)
                 {
                     return new ResponseDataModel<string>()
@@ -508,6 +517,7 @@ namespace Repositories.Implement
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Failed to create SIM delivery note for user {UserId}", userId);
                 return new ResponseDataModel<string>()
                 {
                     Code = "-1",
@@ -1062,11 +1072,11 @@ namespace Repositories.Implement
                 var result = _context.SaveChanges();
                 if (request.OrderIds != null)
                 {
-                    var orderIds = request.OrderIds.Split(',');
+                    var orderIds = NumericIdList.Parse(request.OrderIds);
                     if (orderIds.Length > 0)
                     {
                         var orders = _context
-                            .SIMOrders.Where(x => orderIds.Contains(x.Id.ToString()))
+                            .SIMOrders.Where(x => orderIds.Contains(x.Id))
                             .ToList();
                         foreach (var order in orders)
                         {
@@ -1129,78 +1139,125 @@ namespace Repositories.Implement
             GoodsDeliveryNoteOfSimFilterRequest request
         )
         {
-            var dataEntity = _context.GoodsDeliveryNoteOfSim.ToList();
-            if (request.agentIds.Count > 0)
+            var pageIndex = Math.Max(request.pageIndex, 1);
+            var pageSize = request.pageSize > 0 ? request.pageSize : 20;
+            var query = _context.GoodsDeliveryNoteOfSim.AsNoTracking().Where(x => !x.IsDelete);
+
+            if (request.agentIds?.Count > 0)
             {
-                dataEntity = dataEntity
-                    .Where(x => request.agentIds.Contains(x.CustomerId.ToString()))
-                    .ToList();
+                var agentIds = request.agentIds
+                    .Select(id => Guid.TryParse(id, out var parsed) ? parsed : Guid.Empty)
+                    .Where(id => id != Guid.Empty).Distinct().ToArray();
+                query = agentIds.Length == 0
+                    ? query.Where(x => false)
+                    : query.Where(x => x.CustomerId.HasValue && agentIds.Contains(x.CustomerId.Value));
             }
             if (!string.IsNullOrEmpty(request.userId))
             {
-                dataEntity = dataEntity
-                    .Where(x => x.CreateBy.ToString() == request.userId)
-                    .ToList();
+                query = Guid.TryParse(request.userId, out var userId)
+                    ? query.Where(x => x.CreateBy == userId)
+                    : query.Where(x => false);
             }
-            else if (request.staffIds.Count > 0)
+            else if (request.staffIds?.Count > 0)
             {
-                dataEntity = dataEntity
-                    .Where(x => request.staffIds.Contains(x.CreateBy.ToString()))
-                    .ToList();
+                var staffIds = request.staffIds
+                    .Select(id => Guid.TryParse(id, out var parsed) ? parsed : Guid.Empty)
+                    .Where(id => id != Guid.Empty).Distinct().ToArray();
+                query = staffIds.Length == 0
+                    ? query.Where(x => false)
+                    : query.Where(x => staffIds.Contains(x.CreateBy));
             }
-            if (request.apprStatus != null && ((int)request.apprStatus).ToString() != "0")
+            if (request.apprStatus.HasValue && (int)request.apprStatus.Value != 0)
             {
-                dataEntity = dataEntity.Where(x => x.approvedStatus == request.apprStatus).ToList();
+                query = query.Where(x => x.approvedStatus == request.apprStatus.Value);
             }
             if (!string.IsNullOrEmpty(request.simNumber))
             {
-                dataEntity = dataEntity
-                    .Where(x =>
-                        x.ListSimNumberInOrder.Replace(".", "")
-                            .Contains(request.simNumber.Replace(".", ""))
-                    )
-                    .ToList();
+                var simNumber = request.simNumber.Replace(".", "");
+                query = query.Where(x => x.ListSimNumberInOrder != null &&
+                    x.ListSimNumberInOrder.Replace(".", "").Contains(simNumber));
             }
             if (!string.IsNullOrEmpty(request.code))
             {
-                dataEntity = dataEntity.Where(x => x.Code.Contains(request.code)).ToList();
+                query = query.Where(x => x.Code.Contains(request.code));
             }
 
             if (request.pxSimData)
             {
-                dataEntity = dataEntity.Where(x => x.HadSimData == true).ToList();
+                query = query.Where(x => x.HadSimData == true);
             }
-            if (request.fromDate != null)
+            if (request.fromDate.HasValue)
             {
-                dataEntity = dataEntity
-                    .Where(x => x.CreateTime.Date >= request.fromDate?.Date)
-                    .ToList();
+                var fromDate = request.fromDate.Value.Date;
+                query = query.Where(x => x.CreateTime >= fromDate);
             }
-            if (request.toDate != null)
+            if (request.toDate.HasValue)
             {
-                dataEntity = dataEntity
-                    .Where(x => x.CreateTime.Date <= request.toDate?.Date)
-                    .ToList();
+                var toDate = request.toDate.Value.Date;
+                if (toDate < DateTime.MaxValue.Date)
+                {
+                    var endExclusive = toDate.AddDays(1);
+                    query = query.Where(x => x.CreateTime < endExclusive);
+                }
             }
-            var dataPaging = dataEntity
+            var totalRecords = query.Count();
+            var skip = (long)(pageIndex - 1) * pageSize;
+            var orderedQuery = query
                 .OrderBy(x => x.approvedStatus)
                 .ThenByDescending(x => x.CreateTime)
-                .Skip((request.pageIndex - 1) * request.pageSize)
-                .Take(request.pageSize)
+                .ThenByDescending(x => x.Id);
+            var dataPaging = (skip > int.MaxValue ? orderedQuery.Where(x => false) : orderedQuery.Skip((int)skip))
+                .Take(pageSize)
                 .ToList();
-            var data = new List<GoodsDeliveryNoteOfSimViewModel>();
-            var idx = 0;
+            var pager = new Pager(new PagingRequestBase
+            {
+                keyword = "",
+                pageIndex = pageIndex,
+                pageSize = pageSize,
+            }, totalRecords);
+            if (dataPaging.Count == 0)
+            {
+                return new ResponseDataViewModel<GoodsDeliveryNoteOfSimViewModel>
+                {
+                    Pager = pager,
+                    Data = new List<GoodsDeliveryNoteOfSimViewModel>(),
+                };
+            }
+
+            var userIds = dataPaging
+                .SelectMany(x => new Guid?[] { x.AgentId, x.CreateBy, x.ApprovedBy })
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .Distinct().ToArray();
+            var userNames = _context.Users.AsNoTracking()
+                .Where(x => userIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.FullName })
+                .ToDictionary(x => x.Id, x => x.FullName);
+
+            var shippingUnitIds = dataPaging.Where(x => x.ShippingUnitId.HasValue)
+                .Select(x => x.ShippingUnitId!.Value).Distinct().ToArray();
+            var shippingNames = _context.ShippingUnits.AsNoTracking()
+                .Where(x => shippingUnitIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Name })
+                .ToDictionary(x => x.Id, x => x.Name);
+
+            var deliveryFormIds = dataPaging.Where(x => x.FormOfDeliveryId.HasValue)
+                .Select(x => x.FormOfDeliveryId!.Value).Distinct().ToArray();
+            var deliveryFormNames = _context.FormOfDeliveries.AsNoTracking()
+                .Where(x => deliveryFormIds.Contains(x.Id))
+                .Select(x => new { x.Id, x.Name })
+                .ToDictionary(x => x.Id, x => x.Name);
+
+            var data = new List<GoodsDeliveryNoteOfSimViewModel>(dataPaging.Count);
             foreach (var item in dataPaging)
             {
-                var agent = _context.Users.FirstOrDefault(x => x.Id == item.AgentId)?.FullName;
-                var createBy = _context.Users.FirstOrDefault(x => x.Id == item.CreateBy);
-                var apprBy = _context.Users.FirstOrDefault(x => x.Id == item.ApprovedBy);
-                var shippingName = _context
-                    .ShippingUnits.FirstOrDefault(x => x.Id == item.ShippingUnitId)
-                    ?.Name;
-                var formOfDelivery = _context
-                    .FormOfDeliveries.FirstOrDefault(x => x.Id == item.FormOfDeliveryId)
-                    ?.Name;
+                var agent = item.AgentId.HasValue ? userNames.GetValueOrDefault(item.AgentId.Value) : null;
+                var createBy = userNames.GetValueOrDefault(item.CreateBy);
+                var apprBy = item.ApprovedBy.HasValue ? userNames.GetValueOrDefault(item.ApprovedBy.Value) : null;
+                var shippingName = item.ShippingUnitId.HasValue
+                    ? shippingNames.GetValueOrDefault(item.ShippingUnitId.Value) : null;
+                var formOfDelivery = item.FormOfDeliveryId.HasValue
+                    ? deliveryFormNames.GetValueOrDefault(item.FormOfDeliveryId.Value) : null;
                 var deliveryName = "";
                 if (
                     item.FormOfDeliveryId == 2
@@ -1216,24 +1273,6 @@ namespace Repositories.Implement
                     deliveryName = shippingName;
                 }
 
-                var orderIdsArr = item.OrderIds?.Split(',');
-                List<string> sims = new();
-                if (orderIdsArr?.Length > 0)
-                {
-                    //var agentId = _context.SIMOrders.FirstOrDefault(x => orderIdsArr.Contains(x.Id.ToString())).UserBuyId;
-                    var orders = _context.SIMOrders.Where(x =>
-                        orderIdsArr.Contains(x.Id.ToString())
-                    );
-                    var simIds = _context
-                        .SIMWithOrders.Where(x => orderIdsArr.Contains(x.OrderId.ToString()))
-                        .Select(x => x.SimId)
-                        .ToList();
-                    sims = _context
-                        .SIMDetails.Where(x => simIds.Contains(x.Id))
-                        .Select(x => x.SIMNumber)
-                        .ToList();
-                }
-                idx++;
                 data.Add(
                     new GoodsDeliveryNoteOfSimViewModel()
                     {
@@ -1266,10 +1305,10 @@ namespace Repositories.Implement
                         ShippingUnitId = item.ShippingUnitId,
                         ShippingName = deliveryName,
                         DeliveryAgent = item.DeliveryAgent,
-                        CreateBy = createBy?.FullName ?? "",
+                        CreateBy = createBy ?? "",
                         CreateTime = item.CreateTime.ToString("HH:mm dd.MM.yyyy"),
                         ApprovedTime = item.ApprovedTime.ToString("HH:mm dd.MM.yyyy"),
-                        ApprovedBy = apprBy?.FullName ?? "",
+                        ApprovedBy = apprBy ?? "",
                         approvedStatusStr = Enum.GetName(
                             typeof(ApprovedStatus),
                             item.approvedStatus
@@ -1282,15 +1321,7 @@ namespace Repositories.Implement
             //
             return new ResponseDataViewModel<GoodsDeliveryNoteOfSimViewModel>()
             {
-                Pager = new Pager(
-                    new PagingRequestBase()
-                    {
-                        keyword = "",
-                        pageIndex = request.pageIndex,
-                        pageSize = request.pageSize,
-                    },
-                    dataEntity.Count()
-                ),
+                Pager = pager,
                 Data = data,
             };
         }

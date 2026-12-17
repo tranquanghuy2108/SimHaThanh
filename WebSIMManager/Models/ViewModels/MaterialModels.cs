@@ -22,17 +22,21 @@ namespace Models.ViewModels
         public bool ExportSeria { get; set; }
         public bool IsActive { get; set; }
         public bool IsSimEmbryo { get; set; }
-    }    
+    }
+
     public class MaterialModel
     {
         public int? Id { get; set; }
+
         [Required(ErrorMessage = "Bạn chưa nhập mã mặt hàng.")]
         public string? Code { get; set; }
+
         [Required(ErrorMessage = "Bạn chưa nhập tên mặt hàng.")]
         public string? Name { get; set; }
         public int NetworkId { get; set; }
         public int MaterialTypeId { get; set; }
         public int MaterialGroupId { get; set; }
+
         [Display(Name = "Giá")]
         [Required(ErrorMessage = "Bạn chưa nhập giá mặt hàng.")]
         public double? Price { get; set; }
@@ -42,6 +46,7 @@ namespace Models.ViewModels
         public bool IsActive { get; set; }
         public bool IsSimEmbryo { get; set; }
     }
+
     public class MaterialGroupModel
     {
         public int Id { get; set; }
@@ -50,6 +55,7 @@ namespace Models.ViewModels
         public string? Description { get; set; }
         public string? Note { get; set; }
     }
+
     public class MaterialTypeModel
     {
         public int Id { get; set; }
@@ -58,6 +64,7 @@ namespace Models.ViewModels
         public string? Description { get; set; }
         public string? Note { get; set; }
     }
+
     public class MaterialSeriaViewModel
     {
         public int Id { get; set; }
@@ -74,7 +81,10 @@ namespace Models.ViewModels
         public string? Position { get; set; }
         public double Price { get; set; }
         public string? Description { get; set; }
+
         [DefaultValue(false)]
         public bool HadSelled { get; set; }
+        public string Date { get; set; }
+        public string CustomerName { get; set; }
     }
 }

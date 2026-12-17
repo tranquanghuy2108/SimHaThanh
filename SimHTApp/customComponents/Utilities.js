@@ -7,7 +7,7 @@ import { BottomTabContext } from "../context/BottomTabContext";
 import { CollaboratorContext } from "../context/CollaboratorContext";
 import { useLoginRequired } from "../context/LoginRequiredContext";
 const Utilities = (props) => {
-  const { configData, GetConfigData } = useContext(AuthContext);
+  const { configData } = useContext(AuthContext);
   const isPublish = configData?.isPublish ?? false;
   const filteredData = useMemo(() => {
     const rawData = [
@@ -41,12 +41,14 @@ const Utilities = (props) => {
         description: "Tìm SIM phong thủy",
         type: AppConst.UltilitiType.SEARCH_FENGSHUI,
         image: require("../assets/imgs/icon_searchSim.png"),
+        requiresPublish: true,
       },
       {
         id: "3",
         description: "Bói SIM phong thủy",
         type: AppConst.UltilitiType.SIM_FORTUNE,
         image: require("../assets/imgs/icon_fortune.png"),
+        requiresPublish: true,
       },
       {
         id: "4",
