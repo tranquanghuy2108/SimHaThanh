@@ -1221,7 +1221,7 @@ namespace WebSIMManager.Controllers
         //
         public ActionResult GetSimIdsRandom([FromBody] RequestGetRandomSimIdsModel request)
         {
-            var data = _SIMRepository.GetSimIdsRandom(request.simAmount, request.productTypeId);
+            var data = _SIMRepository.GetSimIdsRandom(request.simAmount, request.productTypeId, request.agentId);
             return Json(data.Count == request.simAmount ? data : Array.Empty<int>());
         }
 

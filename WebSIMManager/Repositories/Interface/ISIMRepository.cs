@@ -74,7 +74,7 @@ namespace Repositories.Interface
         string CheckSimIdIsAvaliable(List<int> simIds);
         AskSimViewModel GetSimInfoForAskSim(string simNumber);
         AskSimViewModel GetSimInfoByIds(List<int> simIds, int orerId = 0);
-        List<int> GetSimIdsRandom(int simNum, int productType);
+        List<int> GetSimIdsRandom(int simNum, int productType, string? agentId = null);
         string GetSimIdsWithDataInFile(List<ReadSimCSVModel> dataInFiles);
         public ResponseDataModel<string> UpdateSeriaAndFeeOfSim(
             UpdateSeriaAndFeeOfSimModel request

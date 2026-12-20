@@ -44,8 +44,8 @@
             <table id="myTable" class="table table-bordered table-striped" style="position: sticky;">
                 <thead class="bg-light sticky-top top-0">
                     <tr>
-                        <th>Ngày tháng</th>
-                        <th>Khách hàng</th>
+                        <th>Ngày nhập</th>
+                        <th>Nhà cung cấp</th>
                         <th>Mã phiếu nhập</th>
                         <th>Số sim</th>
                         <th>Seria</th>
@@ -53,6 +53,8 @@
                         <th>Phân loại</th>
                         <th>Trạng thái</th>
                         <th>Mã phiếu xuất</th>
+                        <th>Ngày xuất</th>
+                        <th>Khách hàng</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -103,8 +105,8 @@
                     if (el.grnCode)
                         grnCode = '<a href="@Url.Action("GoodsReceivedNoteDetail", "Warehouse")?id=' + el.grnId + '" title="Chi tiết PNK ' + el.grnCode + '">' + el.grnCode + '</a>';
                     newBody += '<tr>'
-                        + '<td>' + (el.date ?? '') + '</td>'
-                        + '<td>' + (el.customerName ?? '') + '</td>'
+                        + '<td>' + (el.pnkDate ?? '') + '</td>'
+                        + '<td>' + (el.pnkCustomerName ?? '') + '</td>'
                         + '<td>' + grnCode + '</td>'
                         + '<td>' + (el.number ?? '') + '</td>'
                         + '<td>' + (el.seria ?? '') + '</td>'
@@ -112,6 +114,8 @@
                         + '<td>' + (el.materialCode ?? '') + '</td>'
                         + '<td>' + (el.hadSelled ? 'Đã bán' : 'Chưa bán') + '</td>'
                         + '<td>' + gdnCode + '</td>'
+                        + '<td>' + (el.pxkDate ?? '') + '</td>'
+                        + '<td>' + (el.pxkCustomerName ?? '') + '</td>'
                         + '</tr>';
                 });
                 tbody.append(newBody);

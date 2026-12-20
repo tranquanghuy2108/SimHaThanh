@@ -431,6 +431,7 @@ namespace Models.ViewModels
     {
         public int simAmount { get; set; }
         public int productTypeId { get; set; }
+        public string? agentId { get; set; }
     }
 
     public class RequestGetSimIdsWitFileModel

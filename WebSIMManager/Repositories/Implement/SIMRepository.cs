@@ -3091,9 +3091,12 @@ namespace Repositories.Implement
             return askSimView;
         }
 
-        public List<int> GetSimIdsRandom(int simNum, int productType)
+        public List<int> GetSimIdsRandom(int simNum, int productType, string? agentId = null)
         {
             if (simNum <= 0 || productType <= 0)
+                return new List<int>();
+            Guid ownerId = Guid.Empty;
+            if (!string.IsNullOrWhiteSpace(agentId) && !Guid.TryParse(agentId, out ownerId))
                 return new List<int>();
 
             var orderedSimIds =
@@ -3102,14 +3105,19 @@ namespace Repositories.Implement
                 where order.Status != StatusOrder.Cancel
                 select link.SimId;
 
-            return _context
+            var availableSims = _context
                 .SIMDetails.AsNoTracking()
                 .Where(x =>
                     x.ProductTypeId == productType
                     && !x.IsDelete
-                    && x.IsMySim
                     && !orderedSimIds.Any(orderedId => orderedId == x.Id)
-                )
+                );
+            if (!string.IsNullOrWhiteSpace(agentId))
+                availableSims = availableSims.Where(x => x.Owner == ownerId && !x.IsMySim);
+            else
+                availableSims = availableSims.Where(x => x.IsMySim);
+
+            return availableSims
                 .OrderBy(x => x.Id)
                 .Select(x => x.Id)
                 .Take(simNum)

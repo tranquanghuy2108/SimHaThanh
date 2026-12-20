@@ -165,20 +165,22 @@ namespace Repositories.Implement
             foreach (var item in dataPaging)
             {
                 var gdnCode = "";
-                var date = "";
-                var customerName = "";
+                var pxkDate = "";
+                var pxkCustomerName = "";
                 if (gdn.TryGetValue(item.GoodsDeliveryNoteId, out var gdnItem))
                 {
                     gdnCode = gdnItem.Code;
-                    date = gdnItem.CreateTime.ToString("dd-MM-yyyy");
-                    customerName = gdnItem.CustomerName;
+                    pxkDate = gdnItem.CreateTime.ToString("dd-MM-yyyy");
+                    pxkCustomerName = gdnItem.CustomerName ?? "";
                 }
                 var grnCode = "";
+                var pnkDate = "";
+                var pnkCustomerName = "";
                 if (grn.TryGetValue(item.GoodsReceivedNoteId, out var grnItem))
                 {
                     grnCode = grnItem.Code;
-                    date = grnItem.CreateTime.ToString("dd-MM-yyyy");
-                    customerName = grnItem.SupplierName;
+                    pnkDate = grnItem.CreateTime.ToString("dd-MM-yyyy");
+                    pnkCustomerName = grnItem.SupplierName ?? "";
                 }
                 data.Add(
                     new MaterialSeriaViewModel()
@@ -198,8 +200,10 @@ namespace Repositories.Implement
                         Price = item.Price,
                         Description = item.Description,
                         HadSelled = item.HadSelled,
-                        Date = date,
-                        CustomerName = customerName ?? "",
+                        PNKDate = pnkDate,
+                        PNKCustomerName = pnkCustomerName,
+                        PXKDate = pxkDate,
+                        PXKCustomerName = pxkCustomerName,
                     }
                 );
             }

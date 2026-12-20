@@ -84,7 +84,9 @@ namespace Models.ViewModels
 
         [DefaultValue(false)]
         public bool HadSelled { get; set; }
-        public string Date { get; set; }
-        public string CustomerName { get; set; }
+        public string PNKDate { get; set; } = "";
+        public string PNKCustomerName { get; set; } = "";
+        public string PXKDate { get; set; } = "";
+        public string PXKCustomerName { get; set; } = "";
     }
 }
