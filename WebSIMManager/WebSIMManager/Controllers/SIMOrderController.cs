@@ -1221,7 +1221,11 @@ namespace WebSIMManager.Controllers
         //
         public ActionResult GetSimIdsRandom([FromBody] RequestGetRandomSimIdsModel request)
         {
-            var data = _SIMRepository.GetSimIdsRandom(request.simAmount, request.productTypeId, request.agentId);
+            var data = _SIMRepository.GetSimIdsRandom(
+                request.simAmount,
+                request.productTypeId,
+                request.agentId
+            );
             return Json(data.Count == request.simAmount ? data : Array.Empty<int>());
         }
 
@@ -1234,7 +1238,7 @@ namespace WebSIMManager.Controllers
 
         [HttpPost]
         [Route("read-order-file")]
-        public async Task<ActionResult> ReadOrderFile(IFormFile file)
+        public async Task<ActionResult> ReadOrderFile(IFormFile file, string? agentId)
         {
             var simIds = "";
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
@@ -1277,7 +1281,7 @@ namespace WebSIMManager.Controllers
                         } while (reader.NextResult());
                     }
                 }
-                simIds = _SIMRepository.GetSimIdsWithDataInFile(dataImport);
+                simIds = _SIMRepository.GetSimIdsWithDataInFile(dataImport, agentId);
                 System.IO.File.Delete(filePath);
             }
             return Json(simIds);
@@ -1291,6 +1295,7 @@ namespace WebSIMManager.Controllers
         {
             @ViewBag.SimIDs = "";
             @ViewBag.Agents = _AccountRepository.GetCusAgentForCombo();
+            ViewBag.FileAgents = _AccountRepository.GetCusAgentForCombo();
             List<SelectListItem> payOrderSelectedItems = new List<SelectListItem>()
             {
                 new SelectListItem()
